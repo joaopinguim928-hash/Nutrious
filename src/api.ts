@@ -25,7 +25,12 @@ async function appwriteRequest<T>(path: string, method = 'GET', body?: object): 
 
 export function getCurrentUser() { return appwriteRequest<AppwriteUser>('/account') }
 export async function register(email: string, password: string) {
-  await appwriteRequest('/account', 'POST', { userId: 'unique()', email, password })
+  try {
+    await appwriteRequest('/account', 'POST', { userId: 'unique()', email, password })
+  } catch (error) {
+    if (!(error instanceof AppwriteHttpError && error.status === 409)) throw error
+    // A conta pode ter sido criada antes de uma falha ao iniciar a sessão.
+  }
   return signIn(email, password)
 }
 export async function signIn(email: string, password: string) {
