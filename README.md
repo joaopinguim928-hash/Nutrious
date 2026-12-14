@@ -73,4 +73,8 @@ Para rodar frontend e API juntos localmente, use `npx vercel dev` depois de cone
 - Produtos pelo código de barras vêm do Open Food Facts. Nutrientes ausentes aparecem como “Não informado”.
 - Calorias e macros das receitas são estimativas. A geração usa um catálogo inicial de 21 alimentos; confirme alergias e restrições antes do consumo.
 - Tavily encontra resultados públicos com preço, loja e link. CEP não confirma entrega, estoque nem preço final; confira na loja.
-- A lista de compras considera sete dias de refeições, o número de pessoas e o estoque registrado na despensa.
+- A lista de compras considera sete dias de refeições, o número de pessoas e o estoque registrado na despensa. Ao escanear um produto, escolha o ingrediente correspondente para descontá-lo da lista. Produtos sem correspondência continuam na despensa, mas não alteram a lista.
+
+## Configuração do projeto Vercel existente
+
+O servidor aceita `VITE_APPWRITE_ENDPOINT` e `VITE_APPWRITE_PROJECT_ID` também para validar o login nas rotas de IA e preços. Se você já criou essas variáveis, não precisa duplicá-las como `APPWRITE_ENDPOINT` e `APPWRITE_PROJECT_ID`. O nome correto da variável Cloudflare é `CLOUDFLARE_ACCOUNT_ID`; o código também reconhece `CLOUDFLARE_ACOUNT_ID` para instalações que já usaram esse nome por engano. Quando puder, padronize o nome na Vercel.

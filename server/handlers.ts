@@ -8,10 +8,12 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
 }
 async function authenticated(req: Request, env: Env) {
-  if (!env.APPWRITE_ENDPOINT || !env.APPWRITE_PROJECT_ID) return false
+  const endpoint = env.APPWRITE_ENDPOINT || env.VITE_APPWRITE_ENDPOINT
+  const project = env.APPWRITE_PROJECT_ID || env.VITE_APPWRITE_PROJECT_ID
+  if (!endpoint || !project) return false
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '')
   if (!token) return false
-  const response = await fetch(`${env.APPWRITE_ENDPOINT.replace(/\/$/, '')}/account`, { headers: { 'X-Appwrite-Project': env.APPWRITE_PROJECT_ID, 'X-Appwrite-JWT': token } })
+  const response = await fetch(`${endpoint.replace(/\/$/, '')}/account`, { headers: { 'X-Appwrite-Project': project, 'X-Appwrite-JWT': token } })
   return response.ok
 }
 function textFromAI(result: unknown) {
@@ -21,8 +23,9 @@ function textFromAI(result: unknown) {
   return response
 }
 async function runAI(messages: { role: string; content: string }[], max_tokens: number, temperature: number, env: Env) {
-  if (!env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_API_TOKEN) throw new Error('Configure CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN na Vercel.')
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/ai/run/${model}`, {
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID || env.CLOUDFLARE_ACOUNT_ID
+  if (!accountId || !env.CLOUDFLARE_API_TOKEN) throw new Error('Configure CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN na Vercel.')
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, max_tokens, temperature })
@@ -54,13 +57,36 @@ function validatePlan(data: unknown, start: Date) {
     }) }
   })
 }
+function forbiddenIngredients(restrictions: string): string[] {
+  const text = restrictions.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const groups: [RegExp, string[]][] = [
+    [/(lactose|leite|laticinio|derivado de leite|vegano)/, ['Iogurte natural', 'Queijo branco']],
+    [/(ovo|vegano)/, ['Ovo']],
+    [/(gluten|trigo|celiaco)/, ['Pão integral', 'Macarrão integral']],
+    [/(peixe|fruto do mar|vegetariano|vegano)/, ['Salmão']],
+    [/(frango|carne|vegetariano|vegano)/, ['Frango grelhado']]
+  ]
+  const blocked = new Set(groups.flatMap(([pattern, names]) => pattern.test(text) ? names : []))
+  for (const name of ingredients) {
+    const simple = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (text.includes(simple)) blocked.add(name)
+  }
+  return [...blocked]
+}
 async function handlePlan(body: Record<string, unknown>, env: Env) {
   const p = body.profile as Record<string, unknown>
   if (!p) throw new Error('Perfil ausente.')
-  const prompt = `Crie 7 dias de cardápio brasileiro, 3 refeições por dia. Responda APENAS JSON compacto {"days":[{"meals":[{"title":"...","minutes":20,"ingredients":[{"name":"Aveia","grams":70}],"steps":["..."]}]}]}. Cada dia tem exatamente 3 meals na ordem café, almoço e jantar. As quantidades são para UMA pessoa e em gramas. Use somente estes nomes EXATOS de ingredientes: ${ingredients.join(', ')}. Cada receita tem 2 a 6 ingredientes e 1 a 3 passos. Varie os pratos. Meta diária: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 120)}. Alergias/restrições (não usar ingredientes incompatíveis): ${String(p.allergies || 'nenhuma').slice(0, 200)}. Preferências: ${String(p.preferences || '').slice(0, 200)}. Não inclua explicações fora do JSON.`
+  const blocked = forbiddenIngredients(`${String(p.allergies || '')} ${String(p.preferences || '')}`)
+  const allowed = ingredients.filter(name => !blocked.includes(name))
+  if (allowed.length < 4) throw new Error('As restrições deixam poucos ingredientes disponíveis. Revise o perfil.')
+  const prompt = `Crie 7 dias de cardápio brasileiro, 3 refeições por dia. Responda APENAS JSON compacto {"days":[{"meals":[{"title":"...","minutes":20,"ingredients":[{"name":"Aveia","grams":70}],"steps":["..."]}]}]}. Cada dia tem exatamente 3 meals na ordem café, almoço e jantar. As quantidades são para UMA pessoa e em gramas. Use somente estes nomes EXATOS de ingredientes: ${allowed.join(', ')}. Cada receita tem 2 a 6 ingredientes e 1 a 3 passos. Varie os pratos. Meta diária: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 120)}. Alergias/restrições: ${String(p.allergies || 'nenhuma').slice(0, 200)}. Preferências: ${String(p.preferences || '').slice(0, 200)}. Não inclua explicações fora do JSON.`
   const result = await runAI([{ role: 'user', content: prompt }], 5000, 0.5, env)
   const parsed = parseAIJson(textFromAI(result))
-  return { plan: validatePlan(parsed, new Date()) }
+  const plan = validatePlan(parsed, new Date())
+  if (plan.some(day => day.meals.some(meal => meal.ingredients.some((item: { name: string }) => blocked.includes(item.name))))) {
+    throw new Error('A IA incluiu um ingrediente incompatível com suas restrições. Tente gerar novamente.')
+  }
+  return { plan }
 }
 async function handleChat(body: Record<string, unknown>, env: Env) {
   const messages = body.messages

@@ -3,7 +3,7 @@ export type Ingredient = { name: string; grams: number }
 export type Meal = { id: string; title: string; slot: 'Café da manhã' | 'Almoço' | 'Jantar'; emoji: string; color: string; minutes: number; ingredients: Ingredient[]; steps: string[] }
 export type DayPlan = { date: string; meals: Meal[] }
 export type Profile = { name: string; city: string; cep: string; people: number; calories: number; protein: number; carbs: number; fat: number; allergies: string; preferences: string; goal: string }
-export type PantryItem = { id: string; name: string; grams: number; emoji: string; barcode?: string; nutrition?: Partial<Macros> & { sugar?: number; addedSugar?: number }; source?: string }
+export type PantryItem = { id: string; name: string; grams: number; emoji: string; ingredient?: string; barcode?: string; nutrition?: Partial<Macros> & { sugar?: number; addedSugar?: number }; source?: string }
 export type Offer = { item: string; title: string; store: string; price: number; url: string; checkedAt: string }
 export type AppData = { profile: Profile; plan: DayPlan[]; pantry: PantryItem[]; checked: string[] }
 
@@ -86,8 +86,16 @@ export function shoppingNeeds(data: AppData) {
   data.plan.forEach(day => day.meals.forEach(meal => meal.ingredients.forEach(ingredient => {
     needed[ingredient.name] = (needed[ingredient.name] || 0) + ingredient.grams * data.profile.people
   })))
-  data.pantry.forEach(item => { needed[item.name] = Math.max(0, (needed[item.name] || 0) - item.grams) })
+  data.pantry.forEach(item => {
+    const ingredient = item.ingredient || matchIngredient(item.name)
+    if (ingredient && ingredient in needed) needed[ingredient] = Math.max(0, needed[ingredient] - item.grams)
+  })
   return Object.entries(needed).filter(([, grams]) => grams > 0).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')).map(([name, grams]) => ({ name, grams: Math.ceil(grams) }))
+}
+
+export function matchIngredient(name: string): string | undefined {
+  const clean = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLocaleLowerCase('pt-BR')
+  return Object.keys(foods).find(food => clean(food) === clean(name))
 }
 
 export const iconFor = (name: string) => ({ 'Banana': '🍌', 'Maçã': '🍎', 'Tomate': '🍅', 'Cenoura': '🥕', 'Ovo': '🥚', 'Aveia': '🌾', 'Arroz integral': '🍚', 'Brócolis': '🥦', 'Salmão': '🐟', 'Frango grelhado': '🍗', 'Alface': '🥬', 'Iogurte natural': '🥛' } as Record<string, string>)[name] || '🥗'
