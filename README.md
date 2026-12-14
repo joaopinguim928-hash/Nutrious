@@ -31,7 +31,7 @@ Siga [o passo a passo do Appwrite](appwrite.md) para criar o projeto, o database
 | `VITE_APPWRITE_DATABASE_ID` | Database ID |
 | `VITE_APPWRITE_TABLE_ID` | Table ID |
 
-Na Vercel, abra o projeto em **Settings → Environment Variables**, adicione essas quatro variáveis para **Production** e **Preview**, e faça um novo deploy. As variáveis `VITE_` entram no código do navegador: são IDs e endereço, nunca senhas ou tokens. Configure também o mesmo endpoint e Project ID nas variáveis de servidor `APPWRITE_ENDPOINT` e `APPWRITE_PROJECT_ID`. Nesse ponto, o cadastro e a despensa já podem funcionar.
+Na Vercel, abra o projeto em **Settings → Environment Variables**, adicione essas quatro variáveis para **Production** e **Preview**, e faça um novo deploy. As variáveis `VITE_` são IDs e endereço, nunca senhas ou tokens. O cadastro e os dados passam por `/api/appwrite` no mesmo domínio do site. Você também pode configurar `APPWRITE_ENDPOINT` e `APPWRITE_PROJECT_ID` no servidor, mas os respectivos valores `VITE_` já bastam.
 
 Para desenvolvimento local, copie `.env.example` para `.env.local`, preencha os valores e reinicie o servidor. Não envie `.env.local` para o GitHub.
 
@@ -54,7 +54,7 @@ O frontend chama `/api/plan`, `/api/chat` e `/api/offers` no **mesmo domínio da
 1. Na Vercel, escolha **Add New → Project** e importe o repositório GitHub `Nutrious`.
 2. Confirme o framework **Vite**, o comando de build `npm run build` e a pasta de saída `dist`.
 3. Adicione as variáveis de ambiente dos passos 2 e 3 antes do deploy, ou faça um novo deploy depois de adicioná-las.
-4. Após publicar, copie o domínio `*.vercel.app` do projeto e adicione seu **hostname** em **Appwrite → Platforms → Web**. Faça o mesmo com qualquer domínio personalizado usado depois.
+4. Após publicar, copie o domínio `*.vercel.app` do projeto e adicione seu **hostname** em **Appwrite → Platforms → Web**. Faça o mesmo com qualquer domínio personalizado usado depois. O app usa uma função da Vercel para evitar o bloqueio de origem e de cookies, mas é bom manter a plataforma Web cadastrada.
 
 Para rodar frontend e API juntos localmente, use `npx vercel dev` depois de conectar o projeto Vercel e configurar `.env.local`. `npm run dev` roda somente a interface Vite.
 

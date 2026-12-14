@@ -23,4 +23,4 @@ Você configura apenas **um projeto**, **um database** e **uma table**. No paine
 
 Os quatro valores vão para as variáveis de ambiente da Vercel, conforme o [README](README.md#2-guardar-contas-e-dados-no-appwrite). Você pode me enviar **Endpoint, Project ID, Database ID e Table ID** para eu preencher a configuração pública. Não envie senha nem API key.
 
-**Nota:** o domínio do Appwrite precisa aceitar cookies de sessão no domínio do app. Para uma publicação estável, use um domínio Appwrite personalizado sob o mesmo domínio principal do frontend.
+**Nota:** o app encaminha cadastro e sessão por uma função da Vercel no mesmo domínio do site. Assim, não depende de cookies entre o domínio da Vercel e o domínio do Appwrite.

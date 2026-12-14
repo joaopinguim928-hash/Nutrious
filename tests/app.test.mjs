@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shoppingNeeds, makeDemoPlan, initialData } from '../src/data.ts'
 import { handle } from '../server/handlers.ts'
+import appwriteProxy from '../api/appwrite.ts'
 
 test('despensa desconta nomes normalizados e produto associado ao ingrediente', () => {
   const data = {
@@ -43,6 +44,31 @@ test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompat
     assert.equal((await response.json()).plan.length, 7)
     assert.doesNotMatch(prompt, /Use somente[^.]*Iogurte natural/)
     assert.doesNotMatch(prompt, /Use somente[^.]*Frango grelhado/)
+  } finally {
+    globalThis.fetch = originalFetch
+    process.env = previous
+  }
+})
+
+test('proxy de cadastro não envia Origin e mantém a sessão no domínio do app', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.VITE_APPWRITE_DATABASE_ID = 'database'
+  process.env.VITE_APPWRITE_TABLE_ID = 'table'
+  let upstreamHeaders
+  globalThis.fetch = async (_url, options) => {
+    upstreamHeaders = options.headers
+    return new Response('{"$id":"session"}', { status: 201, headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'a_session_project=secret; Domain=appwrite.example; Path=/v1; HttpOnly; Secure; SameSite=None' } })
+  }
+  try {
+    const request = new Request('https://nutrious.vercel.app/api/appwrite?path=%2Faccount%2Fsessions%2Femail', { method: 'POST', headers: { Origin: 'https://nutrious.vercel.app', 'Content-Type': 'application/json' }, body: '{"email":"test@example.com","password":"example"}' })
+    const result = await appwriteProxy.fetch(request)
+    assert.equal(result.status, 201)
+    assert.equal(upstreamHeaders.Origin, undefined)
+    assert.match(result.headers.get('set-cookie'), /Path=\/; Secure/)
+    assert.doesNotMatch(result.headers.get('set-cookie'), /Domain=/)
   } finally {
     globalThis.fetch = originalFetch
     process.env = previous

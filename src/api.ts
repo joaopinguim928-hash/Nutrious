@@ -10,10 +10,10 @@ export type AppwriteUser = { $id: string; email: string; name?: string }
 class AppwriteHttpError extends Error { constructor(message: string, public status: number) { super(message) } }
 
 async function appwriteRequest<T>(path: string, method = 'GET', body?: object): Promise<T> {
-  if (!endpoint || !project) throw new Error('Configure o projeto Appwrite no arquivo .env.')
-  const res = await fetch(`${endpoint}${path}`, {
-    method, credentials: 'include',
-    headers: { 'X-Appwrite-Project': project, 'Content-Type': 'application/json' },
+  if (!endpoint || !project) throw new Error('Configure o projeto Appwrite na Vercel.')
+  const res = await fetch(`/api/appwrite?path=${encodeURIComponent(path)}`, {
+    method, credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {})
   })
   if (!res.ok) {
