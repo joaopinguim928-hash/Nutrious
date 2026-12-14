@@ -63,6 +63,8 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(appwriteReady)
   const [demoOverride, setDemoOverride] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [modal, setModal] = useState<'profile' | 'add' | 'scan' | 'recipe' | null>(null)
   const [selectedMeal, setSelectedMeal] = useState<Meal | null>(null)
   const [dayIndex, setDayIndex] = useState(0)
@@ -81,7 +83,7 @@ export default function App() {
 
   useEffect(() => { if (!appwriteReady) { setLoaded(true); return } getCurrentUser().then(setUser).catch(() => setUser(null)).finally(() => setAuthLoading(false)) }, [])
   useEffect(() => { if (demo) { localStorage.setItem('nutripomar-demo', JSON.stringify(data)); setLoaded(true) } }, [data, demo])
-  useEffect(() => { if (!user || demo) return; setLoaded(false); loadData(user.$id).then(saved => { if (saved) setData(saved); else setData({ ...initialData, pantry: [], profile: { ...initialData.profile, name: user.name || user.email.split('@')[0] || 'Você' } }); setLoaded(true) }).catch(e => { showToast(e.message); setLoaded(true) }) }, [user?.$id, demo])
+  useEffect(() => { if (!user || demo) return; setLoaded(false); setLoadError(''); loadData(user.$id).then(saved => { if (saved) setData(saved); else setData({ ...initialData, pantry: [], profile: { ...initialData.profile, name: user.name || user.email.split('@')[0] || 'Você' } }); setLoaded(true) }).catch(e => setLoadError((e as Error).message)) }, [user?.$id, demo, loadAttempt])
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => { if (!loaded || !user || demo) return; clearTimeout(saveTimer.current); saveTimer.current = setTimeout(() => saveData(user.$id, data).catch(e => showToast(`Erro ao salvar: ${e.message}`)), 650); return () => clearTimeout(saveTimer.current) }, [data, loaded, user?.$id, demo])
   function showToast(message: string) { setToast(message); window.setTimeout(() => setToast(''), 4800) }
@@ -104,8 +106,9 @@ export default function App() {
     }
     catch (e) { showToast((e as Error).message) } finally { setBusy(false) }
   }
+  if (!demo && user && loadError) return <div className="loading-screen load-error"><strong>Não foi possível carregar seus dados.</strong><span>{loadError}</span><button className="button primary" onClick={() => setLoadAttempt(n => n + 1)}>Tentar novamente</button><button className="text-button" onClick={() => signOut().then(() => setUser(null))}>Sair da conta</button></div>
   if (authLoading || (!demo && user && !loaded)) return <div className="loading-screen"><LoaderCircle className="spin" size={28}/> Preparando seu pomar...</div>
-  if (!demo && !user) return <Auth onDemo={() => setDemoOverride(true)} onAuth={u => { setLoaded(false); setUser(u) }}/>
+  if (!demo && !user) return <Auth onDemo={() => setDemoOverride(true)} onAuth={u => { setLoaded(false); setLoadError(''); setUser(u) }}/>
   return <div className="app-shell">
     <aside className="sidebar"><button className="brand" onClick={() => setTab('home')}><span className="brand-icon"><Apple size={23}/></span>NutriPomar<span className="brand-dot">.</span></button><div className="sidebar-caption">SEU ESPAÇO</div><nav>{tabs.map(t => <button key={t.id} className={`nav-item ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}><t.icon size={20}/>{t.label}{tab === t.id && <ChevronRight size={17} className="nav-chevron"/>}</button>)}</nav><div className="sidebar-bottom"><div className="side-promo"><Broccoli/><strong>Um passo de cada vez!</strong><span>Pequenas escolhas fazem a diferença.</span></div><button className="nav-item profile-nav" onClick={() => setModal('profile')}><UserRound size={20}/>Meu perfil<Settings2 size={17} className="nav-chevron"/></button></div></aside>
     <div className="main-wrap"><header className="topbar"><div className="mobile-brand"><span className="brand-icon"><Apple size={20}/></span>NutriPomar<span className="brand-dot">.</span></div><div className="topbar-right">{demo && <span className="demo-pill">Modo demonstração</span>}<button className="location" onClick={() => setModal('profile')}><MapPin size={16}/>{data.profile.city || 'Sua cidade'}<ChevronDown size={15}/></button><button className="avatar" onClick={() => setModal('profile')} aria-label="Abrir perfil">{data.profile.name[0]?.toUpperCase() || 'V'}</button></div></header>
@@ -177,9 +180,9 @@ function AddModal({ close, add }: { close: () => void; add: (i: PantryItem) => v
 
 function ScanModal({ close, add }: { close: () => void; add: (i: PantryItem) => void }) {
   const [barcode, setBarcode] = useState(''), [product, setProduct] = useState<Awaited<ReturnType<typeof findProduct>> | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [scanning, setScanning] = useState(false), [grams, setGrams] = useState(100), [ingredient, setIngredient] = useState('')
-  const video = useRef<HTMLVideoElement>(null), controls = useRef<IScannerControls | null>(null)
+  const video = useRef<HTMLVideoElement>(null), controls = useRef<IScannerControls | null>(null), lookingUp = useRef(false)
   useEffect(() => () => controls.current?.stop(), [])
-  async function lookup(code = barcode) { if (!/^\d{8,14}$/.test(code)) { setError('Digite um código de 8 a 14 dígitos.'); return } setBusy(true); setError(''); setProduct(null); try { const found = await findProduct(code); setProduct(found); setIngredient(matchIngredient(found.product_name || '') || ''); setBarcode(code); controls.current?.stop(); setScanning(false) } catch (e) { setError((e as Error).message) } finally { setBusy(false) } }
+  async function lookup(code = barcode) { if (lookingUp.current) return; if (!/^\d{8,14}$/.test(code)) { setError('Digite um código de 8 a 14 dígitos.'); return } lookingUp.current = true; controls.current?.stop(); setScanning(false); setBusy(true); setError(''); setProduct(null); try { const found = await findProduct(code); setProduct(found); setIngredient(matchIngredient(found.product_name || '') || ''); setBarcode(code) } catch (e) { setError((e as Error).message) } finally { lookingUp.current = false; setBusy(false) } }
   async function scan() { setError(''); setScanning(true); await new Promise(requestAnimationFrame); try { const reader = new BrowserMultiFormatReader(); controls.current = await reader.decodeFromVideoDevice(undefined, video.current!, (result) => { if (result) lookup(result.getText()) }) } catch { setError('Não foi possível acessar a câmera. Digite o código abaixo.'); setScanning(false) } }
   const n = product?.nutriments || {}
   const stats = [['Calorias', n['energy-kcal_100g'], 'kcal'], ['Carboidratos', n.carbohydrates_100g, 'g'], ['Proteínas', n.proteins_100g, 'g'], ['Gorduras', n.fat_100g, 'g'], ['Açúcares', n.sugars_100g, 'g'], ['Açúcar adicionado', n['added-sugars_100g'], 'g']] as const
