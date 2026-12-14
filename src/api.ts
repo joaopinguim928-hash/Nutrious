@@ -1,0 +1,96 @@
+import type { AppData, DayPlan, Offer, Profile } from './data'
+
+const endpoint = (import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined)?.replace(/\/$/, '')
+const project = import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined
+const database = import.meta.env.VITE_APPWRITE_DATABASE_ID as string | undefined
+const table = import.meta.env.VITE_APPWRITE_TABLE_ID as string | undefined
+export const apiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
+export const appwriteReady = Boolean(endpoint && project && database && table)
+export const liveMode = appwriteReady
+export type AppwriteUser = { $id: string; email: string; name?: string }
+class AppwriteHttpError extends Error { constructor(message: string, public status: number) { super(message) } }
+
+async function appwriteRequest<T>(path: string, method = 'GET', body?: object): Promise<T> {
+  if (!endpoint || !project) throw new Error('Configure o projeto Appwrite no arquivo .env.')
+  const res = await fetch(`${endpoint}${path}`, {
+    method, credentials: 'include',
+    headers: { 'X-Appwrite-Project': project, 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  })
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({})) as { message?: string }
+    throw new AppwriteHttpError(error.message || `Appwrite: erro ${res.status}`, res.status)
+  }
+  return res.status === 204 ? undefined as T : await res.json() as T
+}
+
+export function getCurrentUser() { return appwriteRequest<AppwriteUser>('/account') }
+export async function register(email: string, password: string) {
+  await appwriteRequest('/account', 'POST', { userId: 'unique()', email, password })
+  return signIn(email, password)
+}
+export async function signIn(email: string, password: string) {
+  await appwriteRequest('/account/sessions/email', 'POST', { email, password })
+  return getCurrentUser()
+}
+export async function signOut() { await appwriteRequest('/account/sessions/current', 'DELETE') }
+async function createJWT() {
+  const result = await appwriteRequest<{ jwt: string }>('/account/jwts', 'POST')
+  return result.jwt
+}
+
+async function request<T>(path: string, body: object): Promise<T> {
+  if (!apiUrl) throw new Error('Configure VITE_API_URL para ativar esta função.')
+  const token = await createJWT()
+  const res = await fetch(`${apiUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `Erro ${res.status}`)
+  return data as T
+}
+
+export async function generatePlan(profile: Profile): Promise<DayPlan[]> {
+  const data = await request<{ plan: DayPlan[] }>('/plan', { profile })
+  return data.plan
+}
+export async function askAssistant(messages: { role: 'user' | 'assistant'; content: string }[], profile: Profile) {
+  const data = await request<{ answer: string }>('/chat', { messages, profile })
+  return data.answer
+}
+export async function findOffers(items: string[], city: string, cep: string): Promise<Offer[]> {
+  const data = await request<{ offers: Offer[] }>('/offers', { items, city, cep })
+  return data.offers
+}
+export async function findProduct(barcode: string) {
+  const url = apiUrl ? `${apiUrl}/product/${barcode}` : `https://world.openfoodfacts.org/api/v2/product/${barcode}.json`
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('Não foi possível consultar este código.')
+  const data = await res.json()
+  if (data.status !== 1 || !data.product) throw new Error('Produto não encontrado. Você pode adicioná-lo manualmente.')
+  return data.product as { product_name?: string; brands?: string; nutriments?: Record<string, number>; quantity?: string; image_front_small_url?: string }
+}
+
+function rowPath(userId?: string) {
+  const base = `/tablesdb/${encodeURIComponent(database!)}/tables/${encodeURIComponent(table!)}/rows`
+  return userId ? `${base}/${encodeURIComponent(userId)}` : base
+}
+export async function loadData(userId: string): Promise<AppData | null> {
+  try {
+    const row = await appwriteRequest<{ payload: string }>(rowPath(userId))
+    return JSON.parse(row.payload) as AppData
+  } catch (error) {
+    if (error instanceof AppwriteHttpError && error.status === 404) return null
+    throw error
+  }
+}
+export async function saveData(userId: string, data: AppData) {
+  const payload = JSON.stringify(data)
+  try {
+    await appwriteRequest(rowPath(userId), 'PATCH', { data: { payload } })
+  } catch (error) {
+    if (!(error instanceof AppwriteHttpError && error.status === 404)) throw error
+    await appwriteRequest(rowPath(), 'POST', {
+      rowId: userId, data: { payload },
+      permissions: [`read("user:${userId}")`, `update("user:${userId}")`, `delete("user:${userId}")`]
+    })
+  }
+}
