@@ -4,7 +4,6 @@ const endpoint = (import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined)?
 const project = import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined
 const database = import.meta.env.VITE_APPWRITE_DATABASE_ID as string | undefined
 const table = import.meta.env.VITE_APPWRITE_TABLE_ID as string | undefined
-export const apiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
 export const appwriteReady = Boolean(endpoint && project && database && table)
 export const liveMode = appwriteReady
 export type AppwriteUser = { $id: string; email: string; name?: string }
@@ -40,9 +39,8 @@ async function createJWT() {
 }
 
 async function request<T>(path: string, body: object): Promise<T> {
-  if (!apiUrl) throw new Error('Configure VITE_API_URL para ativar esta função.')
   const token = await createJWT()
-  const res = await fetch(`${apiUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+  const res = await fetch(`/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || `Erro ${res.status}`)
   return data as T
@@ -61,8 +59,7 @@ export async function findOffers(items: string[], city: string, cep: string): Pr
   return data.offers
 }
 export async function findProduct(barcode: string) {
-  const url = apiUrl ? `${apiUrl}/product/${barcode}` : `https://world.openfoodfacts.org/api/v2/product/${barcode}.json`
-  const res = await fetch(url)
+  const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${barcode}.json`)
   if (!res.ok) throw new Error('Não foi possível consultar este código.')
   const data = await res.json()
   if (data.status !== 1 || !data.product) throw new Error('Produto não encontrado. Você pode adicioná-lo manualmente.')

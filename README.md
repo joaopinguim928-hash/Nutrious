@@ -1,77 +1,76 @@
-# NutriPomar — guia de configuração
+# Nutrious — configuração do app
 
-O NutriPomar tem três partes que podem ser ligadas **uma de cada vez**:
+O site e sua API são publicados **juntos na Vercel**. A Cloudflare fornece somente o modelo de IA pela API Workers AI; não é preciso publicar um Cloudflare Worker. Appwrite guarda contas e dados. Tavily pesquisa preços.
 
-| Parte | Para que serve | O que configurar |
+| Serviço | Função no app | Onde configurar |
 | --- | --- | --- |
-| Appwrite | Guarda contas, perfil, cardápio e despensa de cada usuário | Projeto, database e table |
-| Cloudflare Workers AI | Gera cardápios e responde no chat | Worker com binding AI |
-| Tavily | Pesquisa ofertas na internet | Chave de API no Worker |
+| Vercel | Hospeda o site e as rotas `/api/plan`, `/api/chat` e `/api/offers` | Projeto importado do GitHub |
+| Appwrite | Guarda contas, perfil, cardápio e despensa | Projeto, database e table |
+| Cloudflare Workers AI | Gera cardápios e respostas | Account ID e API token na Vercel |
+| Tavily | Pesquisa ofertas na internet | API key na Vercel |
 
-**Comece pelo Appwrite.** O app pode guardar seus dados antes de ligar a IA e a pesquisa de preços.
+## 1. Testar a interface sem contas
 
-## 1. Ver o app sem configurar serviços
-
-No terminal, dentro da pasta `nutripomar`, rode:
+No terminal, dentro da pasta do projeto:
 
 ```bash
 npm install
 npm run dev
 ```
 
-`npm install` baixa as bibliotecas necessárias. `npm run dev` inicia o app no computador. Sem configuração, ele abre em **modo demonstração**: os dados ficam somente no navegador (`localStorage`). O leitor de código de barras ainda consulta Open Food Facts, uma base pública de produtos.
+Sem variáveis de ambiente, o site abre em **modo demonstração**. Os dados de exemplo ficam apenas no navegador (`localStorage`). O leitor de código de barras consulta a API pública Open Food Facts.
 
 ## 2. Guardar contas e dados no Appwrite
 
-Siga o [passo a passo com os botões do Appwrite](appwrite.md). Ao terminar, você terá quatro informações:
+Siga [o passo a passo do Appwrite](appwrite.md) para criar o projeto, o database e a table `app_state`. Copie estes quatro valores:
 
-| Informação | O que é |
+| Variável pública no frontend | Valor do Appwrite |
 | --- | --- |
-| Endpoint | Endereço da API do seu projeto Appwrite; termina em `/v1` |
-| Project ID | Identifica seu projeto |
-| Database ID | Identifica o banco de dados dentro do projeto |
-| Table ID | Identifica a tabela `app_state` dentro do database |
+| `VITE_APPWRITE_ENDPOINT` | API Endpoint, terminando em `/v1` |
+| `VITE_APPWRITE_PROJECT_ID` | Project ID |
+| `VITE_APPWRITE_DATABASE_ID` | Database ID |
+| `VITE_APPWRITE_TABLE_ID` | Table ID |
 
-Na pasta do app, faça uma cópia de `.env.example` com o nome `.env` e preencha:
+Na Vercel, abra o projeto em **Settings → Environment Variables**, adicione essas quatro variáveis para **Production** e **Preview**, e faça um novo deploy. As variáveis `VITE_` entram no código do navegador: são IDs e endereço, nunca senhas ou tokens. Configure também o mesmo endpoint e Project ID nas variáveis de servidor `APPWRITE_ENDPOINT` e `APPWRITE_PROJECT_ID`. Nesse ponto, o cadastro e a despensa já podem funcionar.
 
-```dotenv
-VITE_APPWRITE_ENDPOINT=https://SUA_REGIAO.cloud.appwrite.io/v1
-VITE_APPWRITE_PROJECT_ID=SEU_PROJECT_ID
-VITE_APPWRITE_DATABASE_ID=SEU_DATABASE_ID
-VITE_APPWRITE_TABLE_ID=SEU_TABLE_ID
-VITE_API_URL=
-```
+Para desenvolvimento local, copie `.env.example` para `.env.local`, preencha os valores e reinicie o servidor. Não envie `.env.local` para o GitHub.
 
-Esses quatro IDs e endereços identificam o projeto; **não são uma senha**. Não coloque uma API key administrativa no `.env`. Reinicie `npm run dev` depois de mudar esse arquivo. Nesse ponto, já é possível criar conta e guardar dados no Appwrite. Os botões de IA e pesquisa de preços ainda pedirão a configuração do próximo passo.
+## 3. Ativar IA e pesquisa de preços
 
-## 3. Ligar cardápios com IA e pesquisa de preços
+Em **Vercel → Settings → Environment Variables**, adicione as seguintes variáveis de servidor como **Secret**:
 
-O **Worker** é um pequeno programa que roda na Cloudflare. Ele verifica se a pessoa está logada no Appwrite antes de chamar Workers AI e Tavily. A chave Tavily fica no Worker e não aparece no navegador.
+| Variável | Valor |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | ID da sua conta Cloudflare |
+| `CLOUDFLARE_API_TOKEN` | Token da Cloudflare com acesso à API Workers AI |
+| `TAVILY_API_KEY` | Chave de API da Tavily |
 
-1. Crie uma conta Cloudflare e habilite **Workers AI**. O arquivo `wrangler.jsonc` já contém o binding `AI`, que conecta o Worker ao modelo de IA.
-2. Em `wrangler.jsonc`, preencha `APPWRITE_ENDPOINT` e `APPWRITE_PROJECT_ID` com os mesmos valores do `.env`. Troque `ALLOWED_ORIGIN` pelo endereço exato onde o frontend está aberto, sem barra final.
-3. Crie uma chave de API na Tavily. No terminal do projeto, entre na Cloudflare com `npx wrangler login` e cadastre a chave com `npx wrangler secret put TAVILY_API_KEY`. Cole a chave quando o terminal pedir; **não** a coloque no `.env` nem envie no chat.
-4. Publique o Worker com `npm run worker:deploy`. O terminal mostrará um endereço `https://...workers.dev`.
-5. Coloque esse endereço em `VITE_API_URL` no `.env` e reinicie o frontend. Agora o app pode gerar cardápios, responder no chat e pesquisar preços.
+Essas três variáveis **não** têm prefixo `VITE_`, portanto não entram no navegador. Não coloque seus valores no GitHub nem envie os tokens pelo chat. Faça um novo deploy após salvá-las.
 
-Para desenvolvimento local do Worker, use `npm run worker:dev` e um arquivo `.dev.vars` criado a partir de `.dev.vars.example`. Nesse caso, `VITE_API_URL=http://localhost:8787` funciona somente no mesmo computador.
+O frontend chama `/api/plan`, `/api/chat` e `/api/offers` no **mesmo domínio da Vercel**. Você **não precisa de `VITE_API_URL`** nem de uma URL `.workers.dev`. A API da Vercel valida a sessão no Appwrite antes de usar Cloudflare ou Tavily.
 
-## 4. Publicar o app para outras pessoas
+## 4. Publicar na Vercel
 
-`npm run build` cria a pasta `dist/`, que contém os arquivos prontos do frontend. Publique essa pasta em um serviço de hospedagem com **HTTPS**. Cadastre o domínio publicado em **Appwrite → Platforms → Web** e atualize `ALLOWED_ORIGIN` no Worker para esse domínio. HTTPS é necessário para câmera e instalação do PWA.
+1. Na Vercel, escolha **Add New → Project** e importe o repositório GitHub `Nutrious`.
+2. Confirme o framework **Vite**, o comando de build `npm run build` e a pasta de saída `dist`.
+3. Adicione as variáveis de ambiente dos passos 2 e 3 antes do deploy, ou faça um novo deploy depois de adicioná-las.
+4. Após publicar, copie o domínio `*.vercel.app` do projeto e adicione seu **hostname** em **Appwrite → Platforms → Web**. Faça o mesmo com qualquer domínio personalizado usado depois.
 
-## O que significam outros termos do projeto?
+Para rodar frontend e API juntos localmente, use `npx vercel dev` depois de conectar o projeto Vercel e configurar `.env.local`. `npm run dev` roda somente a interface Vite.
 
+## Significado dos termos
+
+- **API:** parte do app que recebe pedidos do frontend e conversa com serviços externos. Na Vercel, ela fica nas rotas `/api/...`.
 - **PWA:** site que pode ser instalado na tela inicial do celular.
-- **JWT:** comprovante temporário de login que o app envia ao Worker. É criado automaticamente; você não precisa copiar nada.
-- **Row Security:** opção do Appwrite que permite proteger cada linha da table. Assim, cada usuário acessa apenas seus próprios dados.
-- **`payload`:** coluna de texto da table que guarda perfil, cardápio, despensa e lista de compras em uma linha por usuário.
-- **`wrangler.jsonc`:** arquivo de configuração do Worker Cloudflare.
-- **`VITE_...`:** valores usados pelo frontend. São visíveis no navegador, portanto nunca devem conter senhas ou chaves secretas.
+- **JWT:** comprovante temporário de login criado automaticamente pelo Appwrite; você não precisa copiar nada.
+- **Row Security:** proteção do Appwrite que limita cada linha da table ao próprio usuário.
+- **`payload`:** coluna de texto da table que guarda o perfil, cardápio, despensa e lista de compras do usuário.
+- **`.env.local`:** arquivo local de configuração, ignorado pelo Git. Na Vercel, use **Settings → Environment Variables**.
+- **`dist`:** pasta gerada pelo build com os arquivos prontos do site.
 
 ## Dados e limites
 
-- Produtos pelo código de barras vêm do Open Food Facts. Se um nutriente, inclusive açúcar adicionado, estiver ausente, o app mostra “Não informado”.
-- Calorias e macros das receitas são estimativas calculadas a partir de ingredientes e quantidades. A IA usa um catálogo inicial de 21 alimentos; confirme alergias e restrições antes do consumo.
-- Tavily encontra resultados públicos com preço, loja e link. O CEP orienta a busca, mas disponibilidade, entrega e preço final precisam ser conferidos na loja.
-- A lista de compras considera sete dias de refeições, o número de pessoas e as quantidades já registradas na despensa.
+- Produtos pelo código de barras vêm do Open Food Facts. Nutrientes ausentes aparecem como “Não informado”.
+- Calorias e macros das receitas são estimativas. A geração usa um catálogo inicial de 21 alimentos; confirme alergias e restrições antes do consumo.
+- Tavily encontra resultados públicos com preço, loja e link. CEP não confirma entrega, estoque nem preço final; confira na loja.
+- A lista de compras considera sete dias de refeições, o número de pessoas e o estoque registrado na despensa.

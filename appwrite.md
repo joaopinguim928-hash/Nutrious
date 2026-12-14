@@ -19,8 +19,8 @@ Você configura apenas **um projeto**, **um database** e **uma table**. No paine
 
 8. Abra **Project Settings** e copie o **Project ID** e o **API Endpoint**. O endpoint deve terminar em `/v1`.
 9. Abra o database e copie o **Database ID** em suas configurações. Abra a table e copie o **Table ID** em suas configurações. Se você escolheu IDs personalizados ao criar, use exatamente esses IDs.
-10. Em **Platforms → Add platform → Web**, adicione o hostname do endereço onde você abre o app. Para testes locais, adicione também `localhost`.
+10. Em **Platforms → Add platform → Web**, adicione o hostname do endereço da Vercel onde você abre o app. Para testes locais, adicione também `localhost`.
 
-Os quatro valores vão para `.env`, conforme o [README](README.md#2-guardar-contas-e-dados-no-appwrite). Você pode me enviar **Endpoint, Project ID, Database ID e Table ID** para eu preencher o arquivo. Não envie senha nem API key.
+Os quatro valores vão para as variáveis de ambiente da Vercel, conforme o [README](README.md#2-guardar-contas-e-dados-no-appwrite). Você pode me enviar **Endpoint, Project ID, Database ID e Table ID** para eu preencher a configuração pública. Não envie senha nem API key.
 
 **Nota:** o domínio do Appwrite precisa aceitar cookies de sessão no domínio do app. Para uma publicação estável, use um domínio Appwrite personalizado sob o mesmo domínio principal do frontend.

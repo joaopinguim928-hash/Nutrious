@@ -1,14 +1,11 @@
-interface Env { AI: { run: (model: string, input: unknown) => Promise<unknown> }; TAVILY_API_KEY?: string; APPWRITE_ENDPOINT?: string; APPWRITE_PROJECT_ID?: string; ALLOWED_ORIGIN?: string }
+type Env = Record<string, string | undefined>
+declare const process: { env: Env }
 
 const ingredients = ['Aveia', 'Banana', 'Iogurte natural', 'Ovo', 'Pão integral', 'Mamão', 'Arroz integral', 'Feijão cozido', 'Frango grelhado', 'Tomate', 'Alface', 'Azeite', 'Batata-doce', 'Brócolis', 'Salmão', 'Macarrão integral', 'Queijo branco', 'Abacate', 'Maçã', 'Cenoura', 'Grão-de-bico']
 const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 
-function json(body: unknown, status = 200, origin = '*') {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' } })
-}
-function originFor(req: Request, env: Env) {
-  const origin = req.headers.get('Origin') || ''
-  return !env.ALLOWED_ORIGIN || origin === env.ALLOWED_ORIGIN ? (origin || env.ALLOWED_ORIGIN || '*') : ''
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
 }
 async function authenticated(req: Request, env: Env) {
   if (!env.APPWRITE_ENDPOINT || !env.APPWRITE_PROJECT_ID) return false
@@ -22,6 +19,17 @@ function textFromAI(result: unknown) {
   const response = (result as { response?: string })?.response
   if (typeof response !== 'string') throw new Error('A IA não retornou uma resposta válida.')
   return response
+}
+async function runAI(messages: { role: string; content: string }[], max_tokens: number, temperature: number, env: Env) {
+  if (!env.CLOUDFLARE_ACCOUNT_ID || !env.CLOUDFLARE_API_TOKEN) throw new Error('Configure CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN na Vercel.')
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/ai/run/${model}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages, max_tokens, temperature })
+  })
+  const body = await response.json().catch(() => ({})) as { success?: boolean; result?: unknown; errors?: { message?: string }[] }
+  if (!response.ok || body.success === false) throw new Error(body.errors?.[0]?.message || `Workers AI indisponível (${response.status}).`)
+  return body.result
 }
 function parseAIJson(text: string) {
   const start = text.indexOf('{'), end = text.lastIndexOf('}')
@@ -50,7 +58,7 @@ async function handlePlan(body: Record<string, unknown>, env: Env) {
   const p = body.profile as Record<string, unknown>
   if (!p) throw new Error('Perfil ausente.')
   const prompt = `Crie 7 dias de cardápio brasileiro, 3 refeições por dia. Responda APENAS JSON compacto {"days":[{"meals":[{"title":"...","minutes":20,"ingredients":[{"name":"Aveia","grams":70}],"steps":["..."]}]}]}. Cada dia tem exatamente 3 meals na ordem café, almoço e jantar. As quantidades são para UMA pessoa e em gramas. Use somente estes nomes EXATOS de ingredientes: ${ingredients.join(', ')}. Cada receita tem 2 a 6 ingredientes e 1 a 3 passos. Varie os pratos. Meta diária: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 120)}. Alergias/restrições (não usar ingredientes incompatíveis): ${String(p.allergies || 'nenhuma').slice(0, 200)}. Preferências: ${String(p.preferences || '').slice(0, 200)}. Não inclua explicações fora do JSON.`
-  const result = await env.AI.run(model, { messages: [{ role: 'user', content: prompt }], max_tokens: 5000, temperature: 0.5 })
+  const result = await runAI([{ role: 'user', content: prompt }], 5000, 0.5, env)
   const parsed = parseAIJson(textFromAI(result))
   return { plan: validatePlan(parsed, new Date()) }
 }
@@ -60,11 +68,11 @@ async function handleChat(body: Record<string, unknown>, env: Env) {
   const p = (body.profile || {}) as Record<string, unknown>
   const system = `Você é a assistente de nutrição do NutriPomar. Responda em português brasileiro de forma breve, clara e acolhedora. Perfil: objetivo ${String(p.goal || '')}; alergias/restrições ${String(p.allergies || '')}; preferências ${String(p.preferences || '')}; metas diárias ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g e gordura ${Number(p.fat) || 65}g. Não invente valores nutricionais, preços ou diagnóstico. Para decisões clínicas individuais, oriente procurar nutricionista ou médico.`
   const safeMessages = messages.slice(-8).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }))
-  const result = await env.AI.run(model, { messages: [{ role: 'system', content: system }, ...safeMessages], max_tokens: 700, temperature: 0.6 })
+  const result = await runAI([{ role: 'system', content: system }, ...safeMessages], 700, 0.6, env)
   return { answer: textFromAI(result).trim() }
 }
 async function handleOffers(body: Record<string, unknown>, env: Env) {
-  if (!env.TAVILY_API_KEY) throw new Error('Configure TAVILY_API_KEY no Worker.')
+  if (!env.TAVILY_API_KEY) throw new Error('Configure TAVILY_API_KEY na Vercel.')
   const items = Array.isArray(body.items) ? body.items.filter((x): x is string => typeof x === 'string').slice(0, 8) : []
   const city = String(body.city || '').slice(0, 80), cep = String(body.cep || '').replace(/\D/g, '').slice(0, 8)
   if (!items.length || !city) throw new Error('Informe os itens e a cidade.')
@@ -89,24 +97,17 @@ async function handleOffers(body: Record<string, unknown>, env: Env) {
   return { offers }
 }
 
-export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
-    const origin = originFor(req, env)
-    if (!origin) return json({ error: 'Origem não permitida.' }, 403, 'null')
-    if (req.method === 'OPTIONS') return json({}, 200, origin)
-    const path = new URL(req.url).pathname
-    try {
-      if (req.method === 'GET' && path.startsWith('/product/')) {
-        const code = path.split('/').pop() || ''
-        if (!/^\d{8,14}$/.test(code)) return json({ error: 'Código inválido.' }, 400, origin)
-        const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json`, { headers: { 'User-Agent': 'NutriPomar/0.1 (nutrition app)' } })
-        return json(await response.json(), response.status, origin)
-      }
-      if (req.method !== 'POST' || !['/plan', '/chat', '/offers'].includes(path)) return json({ error: 'Rota não encontrada.' }, 404, origin)
-      if (!await authenticated(req, env)) return json({ error: 'Entre na sua conta para continuar.' }, 401, origin)
-      const body = await req.json() as Record<string, unknown>
-      const result = path === '/plan' ? await handlePlan(body, env) : path === '/chat' ? await handleChat(body, env) : await handleOffers(body, env)
-      return json(result, 200, origin)
-    } catch (error) { return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500, origin) }
+export async function handle(route: 'plan' | 'chat' | 'offers', req: Request): Promise<Response> {
+  if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405)
+  const env = process.env
+  try {
+    if (!await authenticated(req, env)) return json({ error: 'Entre na sua conta para continuar.' }, 401)
+    if (Number(req.headers.get('content-length') || 0) > 50000) return json({ error: 'Solicitação muito grande.' }, 413)
+    const body = await req.json() as Record<string, unknown>
+    const result = route === 'plan' ? await handlePlan(body, env) : route === 'chat' ? await handleChat(body, env) : await handleOffers(body, env)
+    return json(result)
+  } catch (error) {
+    console.error(`API ${route}:`, error instanceof Error ? error.message : 'Erro inesperado.')
+    return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500)
   }
 }
