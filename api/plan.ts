@@ -1,3 +1,3 @@
-import { handle } from '../server/handlers'
+import { handle } from '../server/handlers.ts'
 
 export default { fetch(request: Request) { return handle('plan', request) } }

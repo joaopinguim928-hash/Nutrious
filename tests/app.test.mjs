@@ -4,6 +4,14 @@ import { shoppingNeeds, makeDemoPlan, initialData } from '../src/data.ts'
 import { handle } from '../server/handlers.ts'
 import appwriteProxy from '../api/appwrite.ts'
 
+test('as funções da Vercel carregam seus módulos compartilhados', async () => {
+  for (const route of ['chat', 'plan', 'offers']) {
+    const module = await import(`../api/${route}.ts`)
+    const result = await module.default.fetch(new Request(`https://nutrious.vercel.app/api/${route}`))
+    assert.equal(result.status, 405)
+  }
+})
+
 test('despensa desconta nomes normalizados e produto associado ao ingrediente', () => {
   const data = {
     ...initialData,
