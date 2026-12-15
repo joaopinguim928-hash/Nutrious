@@ -38,15 +38,10 @@ export async function signIn(email: string, password: string) {
   return getCurrentUser()
 }
 export async function signOut() { await appwriteRequest('/account/sessions/current', 'DELETE') }
-async function createJWT() {
-  const result = await appwriteRequest<{ jwt: string }>('/account/jwts', 'POST')
-  return result.jwt
-}
-
 async function request<T>(path: string, body: object): Promise<T> {
-  const token = await createJWT()
-  const res = await fetch(`/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+  const res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const data = await res.json().catch(() => ({}))
+  if (res.status === 401) throw new Error('Sua sessão expirou. Saia e entre novamente na conta.')
   if (!res.ok) throw new Error(data.error || `Erro ${res.status}`)
   return data as T
 }

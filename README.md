@@ -47,7 +47,7 @@ Em **Vercel → Settings → Environment Variables**, adicione as seguintes vari
 
 Essas três variáveis **não** têm prefixo `VITE_`, portanto não entram no navegador. Não coloque seus valores no GitHub nem envie os tokens pelo chat. Faça um novo deploy após salvá-las.
 
-O frontend chama `/api/plan`, `/api/chat` e `/api/offers` no **mesmo domínio da Vercel**. Você **não precisa de `VITE_API_URL`** nem de uma URL `.workers.dev`. A API da Vercel valida a sessão no Appwrite antes de usar Cloudflare ou Tavily.
+O frontend chama `/api/plan`, `/api/chat` e `/api/offers` no **mesmo domínio da Vercel**. Você **não precisa de `VITE_API_URL`** nem de uma URL `.workers.dev`. A API da Vercel valida a sessão no Appwrite antes de usar Cloudflare ou Tavily; não há JWT para configurar.
 
 ## 4. Publicar na Vercel
 
@@ -62,7 +62,7 @@ Para rodar frontend e API juntos localmente, use `npx vercel dev` depois de cone
 
 - **API:** parte do app que recebe pedidos do frontend e conversa com serviços externos. Na Vercel, ela fica nas rotas `/api/...`.
 - **PWA:** site que pode ser instalado na tela inicial do celular.
-- **JWT:** comprovante temporário de login criado automaticamente pelo Appwrite; você não precisa copiar nada.
+- **Sessão:** login guardado em um cookie seguro no domínio do app. A API valida essa sessão no Appwrite; você não precisa configurar nem copiar JWT.
 - **Row Security:** proteção do Appwrite que limita cada linha da table ao próprio usuário.
 - **`payload`:** coluna de texto da table que guarda o perfil, cardápio, despensa e lista de compras do usuário.
 - **`.env.local`:** arquivo local de configuração, ignorado pelo Git. Na Vercel, use **Settings → Environment Variables**.

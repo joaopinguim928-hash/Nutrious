@@ -12,8 +12,13 @@ async function authenticated(req: Request, env: Env) {
   const project = env.APPWRITE_PROJECT_ID || env.VITE_APPWRITE_PROJECT_ID
   if (!endpoint || !project) return false
   const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '')
-  if (!token) return false
-  const response = await fetch(`${endpoint.replace(/\/$/, '')}/account`, { headers: { 'X-Appwrite-Project': project, 'X-Appwrite-JWT': token } })
+  const cookie = req.headers.get('cookie')
+  if (!token && !cookie) return false
+  const response = await fetch(`${endpoint.replace(/\/$/, '')}/account`, { headers: {
+    'X-Appwrite-Project': project,
+    ...(cookie ? { Cookie: cookie } : {}),
+    ...(!cookie && token ? { 'X-Appwrite-JWT': token } : {})
+  } })
   return response.ok
 }
 function textFromAI(result: unknown) {

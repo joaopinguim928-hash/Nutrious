@@ -74,3 +74,29 @@ test('proxy de cadastro não envia Origin e mantém a sessão no domínio do app
     process.env = previous
   }
 })
+
+test('chat valida o cookie de sessão sem criar JWT', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.CLOUDFLARE_ACOUNT_ID = 'account'
+  process.env.CLOUDFLARE_API_TOKEN = 'test-token'
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://appwrite.example/')) {
+      assert.equal(options.headers.Cookie, 'a_session_project=secret')
+      assert.equal(options.headers['X-Appwrite-JWT'], undefined)
+      return Response.json({ $id: 'user' })
+    }
+    return Response.json({ success: true, result: { response: 'Olá!' } })
+  }
+  try {
+    const request = new Request('https://nutrious.vercel.app/api/chat', { method: 'POST', headers: { Cookie: 'a_session_project=secret' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Oi' }] }) })
+    const result = await handle('chat', request)
+    assert.equal(result.status, 200)
+    assert.equal((await result.json()).answer, 'Olá!')
+  } finally {
+    globalThis.fetch = originalFetch
+    process.env = previous
+  }
+})
