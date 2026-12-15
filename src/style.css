@@ -51,3 +51,6 @@ select{font:inherit}.scan-quantity{display:grid;gap:6px;font-size:12px;font-weig
 .plan-feedback.error{border-color:#f4d8c8;background:#fff6f0;color:#9b5141}
 .plan-feedback.error span{flex:1}
 .plan-feedback button{border:0;background:#fff;padding:8px 11px;border-radius:9px;color:inherit;font-weight:900;white-space:nowrap}
+.voice-replay{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;margin:0 auto 12px;padding:10px 18px;border:1px solid #b4d59b;border-radius:24px;background:#e8f5da;color:#3d743b;font-size:13px;font-weight:900}
+.voice-replay:active{transform:scale(.97)}
+.voice-replay:focus-visible{outline:3px solid #87ba61;outline-offset:2px}

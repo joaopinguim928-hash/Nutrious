@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, PhoneOff } from 'lucide-react'
+import { Mic, PhoneOff, Volume2 } from 'lucide-react'
 import { askAssistant } from './api'
 import type { Profile } from './data'
 
@@ -23,9 +23,14 @@ type SpeechWindow = Window & {
 }
 
 export default function VoiceCall({ profile, onClose }: { profile: Profile; onClose: () => void }) {
-  const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'speaking' | 'error'>('connecting')
+  const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
+  const [hasAnswer, setHasAnswer] = useState(false)
   const recognitionRef = useRef<Recognition | null>(null)
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
+  const lastAnswerRef = useRef('')
+  const replayRef = useRef<() => void>(() => {})
+  const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeRef = useRef(false)
   const blockedRef = useRef(false)
   const processingRef = useRef(false)
@@ -61,6 +66,59 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       }
     }
 
+    const playAnswer = (answer: string) => {
+      if (!activeRef.current) return
+      recognition.abort()
+      processingRef.current = true
+      blockedRef.current = false
+      if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+      utteranceRef.current = null
+      window.speechSynthesis.cancel()
+
+      const utterance = new SpeechSynthesisUtterance(answer)
+      utterance.lang = 'pt-BR'
+      utterance.volume = 1
+      utterance.rate = 0.98
+      const voices = window.speechSynthesis.getVoices()
+      const voice = voices.find(item => item.lang.toLowerCase() === 'pt-br') || voices.find(item => item.lang.toLowerCase().startsWith('pt'))
+      if (voice) utterance.voice = voice
+      utteranceRef.current = utterance
+      let started = false
+      utterance.onstart = () => {
+        if (utteranceRef.current !== utterance) return
+        started = true
+        if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+        setPhase('speaking')
+        setError('')
+      }
+      utterance.onend = () => {
+        if (utteranceRef.current !== utterance) return
+        if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+        utteranceRef.current = null
+        processingRef.current = false
+        listen()
+      }
+      utterance.onerror = () => {
+        if (utteranceRef.current !== utterance) return
+        if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+        utteranceRef.current = null
+        blockedRef.current = true
+        setPhase('error')
+        setError('O Safari não reproduziu o áudio. Toque em “Ouvir novamente”.')
+      }
+      setPhase('preparing')
+      window.speechSynthesis.speak(utterance)
+      window.speechSynthesis.resume()
+      audioTimerRef.current = setTimeout(() => {
+        if (!started && utteranceRef.current === utterance && activeRef.current) {
+          blockedRef.current = true
+          setPhase('error')
+          setError('O áudio não iniciou automaticamente. Toque em “Ouvir novamente”.')
+        }
+      }, 5000)
+    }
+    replayRef.current = () => { if (lastAnswerRef.current) playAnswer(lastAnswerRef.current) }
+
     recognition.onresult = event => {
       const spoken = event.results[0]?.[0]?.transcript?.trim()
       if (!spoken || processingRef.current || !activeRef.current) return
@@ -71,19 +129,9 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       askAssistant(historyRef.current, profile).then(answer => {
         if (!activeRef.current) return
         historyRef.current = [...historyRef.current, { role: 'assistant' as const, content: answer }].slice(-8)
-        const utterance = new SpeechSynthesisUtterance(answer)
-        utterance.lang = 'pt-BR'
-        utterance.rate = 0.98
-        const voice = window.speechSynthesis.getVoices().find(item => item.lang.toLowerCase().startsWith('pt-br'))
-        if (voice) utterance.voice = voice
-        utterance.onend = () => { processingRef.current = false; listen() }
-        utterance.onerror = () => {
-          processingRef.current = false
-          if (activeRef.current) { setPhase('error'); setError('O áudio não pôde ser reproduzido. Encerre e tente novamente.') }
-          blockedRef.current = true
-        }
-        setPhase('speaking')
-        window.speechSynthesis.speak(utterance)
+        lastAnswerRef.current = answer
+        setHasAnswer(true)
+        playAnswer(answer)
       }).catch(() => {
         processingRef.current = false
         if (activeRef.current) { setPhase('error'); setError('A assistente não conseguiu responder agora. Encerre e tente novamente.') }
@@ -107,6 +155,8 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       activeRef.current = false
       blockedRef.current = true
       recognition.abort()
+      if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+      utteranceRef.current = null
       window.speechSynthesis.cancel()
       recognitionRef.current = null
     }
@@ -116,6 +166,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
     connecting: 'Iniciando chamada...',
     listening: 'Pode falar, estou ouvindo',
     thinking: 'Mila está pensando...',
+    preparing: 'Preparando o áudio...',
     speaking: 'Mila está falando',
     error: 'Chamada pausada'
   }[phase]
@@ -128,6 +179,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       <p className="voice-status" aria-live="polite">{label}</p>
       {error && <p className="voice-error" role="alert">{error}</p>}
       <div className="voice-wave" aria-hidden="true"><span/><span/><span/><span/><span/></div>
+      {hasAnswer && <button className="voice-replay" type="button" onClick={() => replayRef.current()}><Volume2 size={18}/> Ouvir novamente</button>}
       <div className="voice-actions"><span><Mic size={17}/> Microfone {phase === 'listening' ? 'ativo' : 'em espera'}</span><button type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff size={22}/></button></div>
       <small>Sua fala e as respostas não aparecem como texto durante a chamada.</small>
     </div>
