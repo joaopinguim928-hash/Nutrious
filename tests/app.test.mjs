@@ -31,6 +31,7 @@ test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompat
   const previous = { ...process.env }
   const originalFetch = globalThis.fetch
   let prompt = ''
+  let aiCalls = 0
   process.env.APPWRITE_ENDPOINT = ''
   process.env.APPWRITE_PROJECT_ID = ''
   process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
@@ -41,8 +42,11 @@ test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompat
   globalThis.fetch = async (url, options) => {
     if (String(url).startsWith('https://appwrite.example/')) return new Response('{}')
     assert.match(String(url), /accounts\/account\/ai\/run/)
+    aiCalls++
     prompt = JSON.parse(options.body).messages[0].content
-    const days = Array.from({ length: 7 }, () => ({ meals: Array.from({ length: 3 }, () => ({ title: 'Aveia e banana', minutes: 10, ingredients: [{ name: 'Aveia', grams: 70 }, { name: 'Banana', grams: 100 }], steps: ['Misture.'] })) }))
+    if (aiCalls === 1) return Response.json({ success: true, result: { response: null } })
+    assert.match(String(url), /llama-3\.1-8b-instruct/)
+    const days = Array.from({ length: 7 }, () => Array.from({ length: 3 }, () => ({ t: 'Aveia e banana', i: [['Aveia', 70], ['Banana', 100]], p: 'Misture.' })))
     return Response.json({ success: true, result: { response: JSON.stringify({ days }) } })
   }
   try {
@@ -50,6 +54,7 @@ test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompat
     const response = await handle('plan', request)
     assert.equal(response.status, 200)
     assert.equal((await response.json()).plan.length, 7)
+    assert.equal(aiCalls, 2)
     assert.doesNotMatch(prompt, /Use somente[^.]*Iogurte natural/)
     assert.doesNotMatch(prompt, /Use somente[^.]*Frango grelhado/)
   } finally {

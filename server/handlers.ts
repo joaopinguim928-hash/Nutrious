@@ -3,6 +3,7 @@ declare const process: { env: Env }
 
 const ingredients = ['Aveia', 'Banana', 'Iogurte natural', 'Ovo', 'Pão integral', 'Mamão', 'Arroz integral', 'Feijão cozido', 'Frango grelhado', 'Tomate', 'Alface', 'Azeite', 'Batata-doce', 'Brócolis', 'Salmão', 'Macarrão integral', 'Queijo branco', 'Abacate', 'Maçã', 'Cenoura', 'Grão-de-bico']
 const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+const fallbackModel = '@cf/meta/llama-3.1-8b-instruct'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
@@ -23,26 +24,48 @@ async function authenticated(req: Request, env: Env) {
 }
 function textFromAI(result: unknown) {
   if (typeof result === 'string') return result
-  const response = (result as { response?: string })?.response
-  if (typeof response !== 'string') throw new Error('A IA não retornou uma resposta válida.')
-  return response
+  const response = (result as { response?: unknown })?.response
+  if (typeof response === 'string' && response.trim()) return response
+  if (response && typeof response === 'object') return JSON.stringify(response)
+  console.error('Workers AI: resposta vazia', { resultType: typeof result, keys: result && typeof result === 'object' ? Object.keys(result) : [] })
+  throw new Error('A IA não conseguiu concluir a resposta. Tente novamente em instantes.')
 }
-async function runAI(messages: { role: string; content: string }[], max_tokens: number, temperature: number, env: Env) {
+async function runAI(messages: { role: string; content: string }[], max_tokens: number, temperature: number, env: Env, modelId = model) {
   const accountId = env.CLOUDFLARE_ACCOUNT_ID || env.CLOUDFLARE_ACOUNT_ID
   if (!accountId || !env.CLOUDFLARE_API_TOKEN) throw new Error('Configure CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN na Vercel.')
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`, {
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${modelId}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, max_tokens, temperature })
   })
   const body = await response.json().catch(() => ({})) as { success?: boolean; result?: unknown; errors?: { message?: string }[] }
-  if (!response.ok || body.success === false) throw new Error(body.errors?.[0]?.message || `Workers AI indisponível (${response.status}).`)
+  if (!response.ok || body.success === false || !body.result) throw new Error(body.errors?.[0]?.message || `Workers AI indisponível (${response.status}).`)
   return body.result
 }
 function parseAIJson(text: string) {
   const start = text.indexOf('{'), end = text.lastIndexOf('}')
   if (start < 0 || end < start) throw new Error('A IA não retornou o cardápio no formato esperado. Tente novamente.')
   return JSON.parse(text.slice(start, end + 1))
+}
+function expandCompactPlan(data: unknown) {
+  const days = (data as { days?: unknown[] })?.days
+  if (!Array.isArray(days) || days.length !== 7) throw new Error('A IA gerou uma semana incompleta. Tente novamente.')
+  return { days: days.map(day => {
+    if (!Array.isArray(day) || day.length !== 3) throw new Error('A IA gerou refeições incompletas. Tente novamente.')
+    return { meals: day.map((entry, index) => {
+      const meal = entry as { t?: unknown; i?: unknown; p?: unknown }
+      if (!meal || typeof meal.t !== 'string' || !Array.isArray(meal.i)) throw new Error('A IA gerou uma refeição inválida. Tente novamente.')
+      return {
+        title: meal.t,
+        minutes: index === 0 ? 12 : 30,
+        ingredients: meal.i.map(pair => {
+          if (!Array.isArray(pair) || pair.length !== 2) throw new Error('A IA gerou uma quantidade inválida. Tente novamente.')
+          return { name: pair[0], grams: pair[1] }
+        }),
+        steps: typeof meal.p === 'string' && meal.p.trim() ? [meal.p.trim().slice(0, 200)] : ['Prepare os ingredientes e sirva na porção indicada.']
+      }
+    }) }
+  }) }
 }
 function validatePlan(data: unknown, start: Date) {
   const plan = (data as { days?: unknown[] })?.days
@@ -84,14 +107,22 @@ async function handlePlan(body: Record<string, unknown>, env: Env) {
   const blocked = forbiddenIngredients(`${String(p.allergies || '')} ${String(p.preferences || '')}`)
   const allowed = ingredients.filter(name => !blocked.includes(name))
   if (allowed.length < 4) throw new Error('As restrições deixam poucos ingredientes disponíveis. Revise o perfil.')
-  const prompt = `Crie 7 dias de cardápio brasileiro, 3 refeições por dia. Responda APENAS JSON compacto {"days":[{"meals":[{"title":"...","minutes":20,"ingredients":[{"name":"Aveia","grams":70}],"steps":["..."]}]}]}. Cada dia tem exatamente 3 meals na ordem café, almoço e jantar. As quantidades são para UMA pessoa e em gramas. Use somente estes nomes EXATOS de ingredientes: ${allowed.join(', ')}. Cada receita tem 2 a 6 ingredientes e 1 a 3 passos. Varie os pratos. Meta diária: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 120)}. Alergias/restrições: ${String(p.allergies || 'nenhuma').slice(0, 200)}. Preferências: ${String(p.preferences || '').slice(0, 200)}. Não inclua explicações fora do JSON.`
-  const result = await runAI([{ role: 'user', content: prompt }], 5000, 0.5, env)
-  const parsed = parseAIJson(textFromAI(result))
-  const plan = validatePlan(parsed, new Date())
-  if (plan.some(day => day.meals.some(meal => meal.ingredients.some((item: { name: string }) => blocked.includes(item.name))))) {
-    throw new Error('A IA incluiu um ingrediente incompatível com suas restrições. Tente gerar novamente.')
+  const prompt = `Crie 7 dias de cardápio brasileiro para UMA pessoa, 3 refeições por dia na ordem café, almoço, jantar. Responda somente JSON COMPACTO: {"days":[[{"t":"Bowl de banana","i":[["Aveia",70],["Banana",100]],"p":"Misture e sirva."},{"t":"...","i":[...],"p":"..."},{"t":"...","i":[...],"p":"..."}], ...]}. days tem exatamente 7 arrays; cada array tem exatamente 3 objetos. t é título, i contém 2 a 5 pares [nome,gramas] com 1 a 600 g, p é UMA frase curta de preparo. Use somente os nomes exatos: ${allowed.join(', ')}. Varie os pratos. Meta diária aproximada: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 80)}. Restrições: ${String(p.allergies || 'nenhuma').slice(0, 120)}. Preferências: ${String(p.preferences || '').slice(0, 120)}. Sem markdown ou explicações.`
+  const finalize = (result: unknown) => {
+    const parsed = parseAIJson(textFromAI(result))
+    const plan = validatePlan(expandCompactPlan(parsed), new Date())
+    if (plan.some(day => day.meals.some(meal => meal.ingredients.some((item: { name: string }) => blocked.includes(item.name))))) {
+      throw new Error('A IA incluiu um ingrediente incompatível com suas restrições. Tente gerar novamente.')
+    }
+    return { plan }
   }
-  return { plan }
+  const messages = [{ role: 'user', content: prompt }]
+  const first = await runAI(messages, 2600, 0.35, env)
+  try { return finalize(first) }
+  catch (error) {
+    console.warn('Workers AI: tentando modelo alternativo para o cardápio', error instanceof Error ? error.name : 'erro desconhecido')
+    return finalize(await runAI(messages, 2600, 0.3, env, fallbackModel))
+  }
 }
 async function handleChat(body: Record<string, unknown>, env: Env) {
   const messages = body.messages
