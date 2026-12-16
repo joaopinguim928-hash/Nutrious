@@ -10,6 +10,7 @@ type Recognition = {
   lang: string
   continuous: boolean
   interimResults: boolean
+  onstart: (() => void) | null
   onresult: ((event: RecognitionEvent) => void) | null
   onerror: ((event: RecognitionError) => void) | null
   onend: (() => void) | null
@@ -21,24 +22,37 @@ type SpeechWindow = Window & {
   SpeechRecognition?: new () => Recognition
   webkitSpeechRecognition?: new () => Recognition
 }
+const VOICE_KEY = 'nutripomar-voice-uri'
 
 export default function VoiceCall({ profile, onClose }: { profile: Profile; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
+  const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
+  const voiceUriRef = useRef(voiceUri)
   const recognitionRef = useRef<Recognition | null>(null)
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
   const lastAnswerRef = useRef('')
   const replayRef = useRef<() => void>(() => {})
+  const retryRef = useRef<() => void>(() => {})
   const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const listenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeRef = useRef(false)
-  const blockedRef = useRef(false)
   const processingRef = useRef(false)
   const historyRef = useRef<VoiceMessage[]>([])
 
   useEffect(() => {
+    if (!window.speechSynthesis) return
+    const synthesis = window.speechSynthesis
+    const refreshVoices = () => setVoices(synthesis.getVoices().filter(voice => voice.lang.toLowerCase().startsWith('pt')))
+    refreshVoices()
+    synthesis.addEventListener('voiceschanged', refreshVoices)
+    return () => synthesis.removeEventListener('voiceschanged', refreshVoices)
+  }, [])
+
+  useEffect(() => {
     activeRef.current = true
-    blockedRef.current = false
     const speechWindow = window as SpeechWindow
     const RecognitionClass = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
     if (!RecognitionClass || !window.speechSynthesis) {
@@ -47,31 +61,106 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       return () => { activeRef.current = false }
     }
 
-    const recognition = new RecognitionClass()
-    recognition.lang = 'pt-BR'
-    recognition.continuous = false
-    recognition.interimResults = false
-    recognitionRef.current = recognition
+    const clearTimers = () => {
+      if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+      if (listenTimerRef.current) clearTimeout(listenTimerRef.current)
+      audioTimerRef.current = null
+      listenTimerRef.current = null
+    }
+    const discardRecognition = () => {
+      const previous = recognitionRef.current
+      recognitionRef.current = null
+      if (previous) {
+        previous.onstart = null
+        previous.onresult = null
+        previous.onerror = null
+        previous.onend = null
+        try { previous.abort() } catch { /* Already ended */ }
+      }
+    }
+    const pause = (message: string) => {
+      if (!activeRef.current) return
+      setPhase('error')
+      setError(message)
+    }
 
     const listen = () => {
-      if (!activeRef.current || recognitionRef.current !== recognition || blockedRef.current || processingRef.current) return
+      if (!activeRef.current || processingRef.current) return
+      clearTimers()
+      discardRecognition()
+      const recognition = new RecognitionClass()
+      recognition.lang = 'pt-BR'
+      recognition.continuous = false
+      recognition.interimResults = false
+      recognitionRef.current = recognition
+      let startedListening = false
+      setPhase('connecting')
+      setError('')
+      recognition.onstart = () => {
+        if (recognitionRef.current !== recognition || !activeRef.current) return
+        startedListening = true
+        if (listenTimerRef.current) clearTimeout(listenTimerRef.current)
+        listenTimerRef.current = null
+        setPhase('listening')
+      }
+      recognition.onresult = event => {
+        if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current) return
+        const spoken = event.results[0]?.[0]?.transcript?.trim()
+        if (!spoken) return
+        processingRef.current = true
+        discardRecognition()
+        setPhase('thinking')
+        historyRef.current = [...historyRef.current, { role: 'user' as const, content: spoken }].slice(-8)
+        askAssistant(historyRef.current, profile).then(answer => {
+          if (!activeRef.current) return
+          historyRef.current = [...historyRef.current, { role: 'assistant' as const, content: answer }].slice(-8)
+          lastAnswerRef.current = answer
+          setHasAnswer(true)
+          playAnswer(answer)
+        }).catch(() => {
+          processingRef.current = false
+          pause('A assistente não conseguiu responder agora. Toque no microfone para tentar de novo.')
+        })
+      }
+      recognition.onerror = event => {
+        if (recognitionRef.current !== recognition || !activeRef.current) return
+        if (event.error === 'aborted') return
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          pause('Permita o uso do microfone nas configurações do navegador e toque para tentar de novo.')
+        } else if (event.error === 'no-speech') {
+          pause('Não ouvi sua voz. Toque no microfone e fale novamente.')
+        } else {
+          pause('O reconhecimento de voz falhou. Verifique a conexão e toque para tentar de novo.')
+        }
+      }
+      recognition.onend = () => {
+        if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current) return
+        recognitionRef.current = null
+        setPhase(current => {
+          if (current === 'error') return current
+          setError('O microfone parou de ouvir. Toque nele para continuar.')
+          return 'error'
+        })
+      }
       try {
         recognition.start()
-        setPhase('listening')
-        setError('')
+        listenTimerRef.current = setTimeout(() => {
+          if (!startedListening && recognitionRef.current === recognition && activeRef.current) {
+            discardRecognition()
+            pause('O microfone não iniciou. Toque nele para tentar de novo.')
+          }
+        }, 5000)
       } catch {
-        setPhase('error')
-        setError('Não foi possível abrir o microfone. Encerre a chamada e tente novamente.')
-        blockedRef.current = true
+        discardRecognition()
+        pause('O Safari não abriu o microfone automaticamente. Toque nele para continuar.')
       }
     }
 
     const playAnswer = (answer: string) => {
       if (!activeRef.current) return
-      recognition.abort()
+      clearTimers()
+      discardRecognition()
       processingRef.current = true
-      blockedRef.current = false
-      if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
       utteranceRef.current = null
       window.speechSynthesis.cancel()
 
@@ -79,9 +168,8 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       utterance.lang = 'pt-BR'
       utterance.volume = 1
       utterance.rate = 0.98
-      const voices = window.speechSynthesis.getVoices()
-      const voice = voices.find(item => item.lang.toLowerCase() === 'pt-br') || voices.find(item => item.lang.toLowerCase().startsWith('pt'))
-      if (voice) utterance.voice = voice
+      const selectedVoice = window.speechSynthesis.getVoices().find(voice => voice.voiceURI === voiceUriRef.current)
+      if (voiceUriRef.current && selectedVoice) utterance.voice = selectedVoice
       utteranceRef.current = utterance
       let started = false
       utterance.onstart = () => {
@@ -96,13 +184,14 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
         if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
         utteranceRef.current = null
         processingRef.current = false
-        listen()
+        setPhase('connecting')
+        listenTimerRef.current = setTimeout(listen, 800)
       }
       utterance.onerror = () => {
         if (utteranceRef.current !== utterance) return
         if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
         utteranceRef.current = null
-        blockedRef.current = true
+        processingRef.current = false
         setPhase('error')
         setError('O Safari não reproduziu o áudio. Toque em “Ouvir novamente”.')
       }
@@ -111,7 +200,9 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       window.speechSynthesis.resume()
       audioTimerRef.current = setTimeout(() => {
         if (!started && utteranceRef.current === utterance && activeRef.current) {
-          blockedRef.current = true
+          utteranceRef.current = null
+          processingRef.current = false
+          window.speechSynthesis.cancel()
           setPhase('error')
           setError('O áudio não iniciou automaticamente. Toque em “Ouvir novamente”.')
         }
@@ -119,51 +210,26 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
     }
     replayRef.current = () => { if (lastAnswerRef.current) playAnswer(lastAnswerRef.current) }
 
-    recognition.onresult = event => {
-      const spoken = event.results[0]?.[0]?.transcript?.trim()
-      if (!spoken || processingRef.current || !activeRef.current) return
-      processingRef.current = true
-      recognition.stop()
-      setPhase('thinking')
-      historyRef.current = [...historyRef.current, { role: 'user' as const, content: spoken }].slice(-8)
-      askAssistant(historyRef.current, profile).then(answer => {
-        if (!activeRef.current) return
-        historyRef.current = [...historyRef.current, { role: 'assistant' as const, content: answer }].slice(-8)
-        lastAnswerRef.current = answer
-        setHasAnswer(true)
-        playAnswer(answer)
-      }).catch(() => {
-        processingRef.current = false
-        if (activeRef.current) { setPhase('error'); setError('A assistente não conseguiu responder agora. Encerre e tente novamente.') }
-        blockedRef.current = true
-      })
-    }
-    recognition.onerror = event => {
-      if (event.error === 'no-speech' || event.error === 'aborted') return
-      blockedRef.current = true
-      setPhase('error')
-      setError(event.error === 'not-allowed' || event.error === 'service-not-allowed'
-        ? 'Permita o uso do microfone nas configurações do navegador e inicie outra chamada.'
-        : 'O reconhecimento de voz falhou. Verifique a conexão e tente outra chamada.')
-    }
-    recognition.onend = () => {
-      if (activeRef.current && recognitionRef.current === recognition && !processingRef.current && !blockedRef.current) window.setTimeout(listen, 200)
+    retryRef.current = () => {
+      clearTimers()
+      utteranceRef.current = null
+      window.speechSynthesis.cancel()
+      processingRef.current = false
+      listen()
     }
     listen()
 
     return () => {
       activeRef.current = false
-      blockedRef.current = true
-      recognition.abort()
-      if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
+      clearTimers()
+      discardRecognition()
       utteranceRef.current = null
       window.speechSynthesis.cancel()
-      recognitionRef.current = null
     }
   }, [profile])
 
   const label = {
-    connecting: 'Iniciando chamada...',
+    connecting: 'Abrindo o microfone...',
     listening: 'Pode falar, estou ouvindo',
     thinking: 'Mila está pensando...',
     preparing: 'Preparando o áudio...',
@@ -179,7 +245,19 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       <p className="voice-status" aria-live="polite">{label}</p>
       {error && <p className="voice-error" role="alert">{error}</p>}
       <div className="voice-wave" aria-hidden="true"><span/><span/><span/><span/><span/></div>
+      <label className="voice-picker">Voz da Mila
+        <select value={voices.some(voice => voice.voiceURI === voiceUri) ? voiceUri : ''} onChange={event => {
+          const next = event.target.value
+          voiceUriRef.current = next
+          setVoiceUri(next)
+          try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
+        }}>
+          <option value="">Voz do aparelho</option>
+          {voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
+        </select>
+      </label>
       {hasAnswer && <button className="voice-replay" type="button" onClick={() => replayRef.current()}><Volume2 size={18}/> Ouvir novamente</button>}
+      {phase === 'error' && <button className="voice-retry" type="button" onClick={() => retryRef.current()}><Mic size={18}/> Tocar para falar</button>}
       <div className="voice-actions"><span><Mic size={17}/> Microfone {phase === 'listening' ? 'ativo' : 'em espera'}</span><button type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff size={22}/></button></div>
       <small>Sua fala e as respostas não aparecem como texto durante a chamada.</small>
     </div>
