@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, PhoneOff, Volume2 } from 'lucide-react'
 import { askAssistant } from './api'
 import type { Profile } from './data'
+import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
 type RecognitionEvent = { resultIndex?: number; results: ArrayLike<ArrayLike<{ transcript: string; confidence?: number }>> }
@@ -28,6 +28,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
+  const [micOn, setMicOn] = useState(true)
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
   const voiceUriRef = useRef(voiceUri)
@@ -36,6 +37,11 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
   const lastAnswerRef = useRef('')
   const replayRef = useRef<() => void>(() => {})
   const retryRef = useRef<() => void>(() => {})
+  const toggleMicRef = useRef<() => void>(() => {})
+  const scannerChangeRef = useRef<(open: boolean) => void>(() => {})
+  const productRef = useRef<(product: ScannedProduct, barcode: string) => void>(() => {})
+  const micOnRef = useRef(true)
+  const scannerOpenRef = useRef(false)
   const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const listenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeRef = useRef(false)
@@ -86,7 +92,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
     }
 
     const listen = () => {
-      if (!activeRef.current || processingRef.current) return
+      if (!activeRef.current || processingRef.current || !micOnRef.current || scannerOpenRef.current) return
       clearTimers()
       discardRecognition()
       const recognition = new RecognitionClass()
@@ -107,7 +113,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
         setPhase('listening')
       }
       recognition.onresult = event => {
-        if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current) return
+        if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current || !micOnRef.current || scannerOpenRef.current) return
         const spoken = event.results[event.resultIndex ?? event.results.length - 1]?.[0]?.transcript?.trim()
         if (!spoken) return
         processingRef.current = true
@@ -135,7 +141,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       recognition.onend = () => {
         if (recognitionRef.current !== recognition || !activeRef.current) return
         recognitionRef.current = null
-        if (recognitionFailed || processingRef.current) return
+        if (recognitionFailed || processingRef.current || !micOnRef.current || scannerOpenRef.current) return
         setPhase('connecting')
         listenTimerRef.current = setTimeout(listen, 500)
       }
@@ -193,6 +199,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
         listenTimerRef.current = setTimeout(() => {
           if (!activeRef.current) return
           processingRef.current = false
+          if (!micOnRef.current || scannerOpenRef.current) return
           if (recognitionRef.current) {
             setPhase('listening')
             setError('')
@@ -231,6 +238,40 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       restartCountRef.current = 0
       listen()
     }
+    toggleMicRef.current = () => {
+      micOnRef.current = !micOnRef.current
+      setMicOn(micOnRef.current)
+      if (micOnRef.current) {
+        if (!processingRef.current && !scannerOpenRef.current) listen()
+      } else {
+        discardRecognition()
+        setPhase('connecting')
+      }
+    }
+    scannerChangeRef.current = open => {
+      scannerOpenRef.current = open
+      if (open) discardRecognition()
+      else if (micOnRef.current && !processingRef.current) listen()
+    }
+    productRef.current = (product, barcode) => {
+      clearTimers()
+      discardRecognition()
+      utteranceRef.current = null
+      window.speechSynthesis.cancel()
+      processingRef.current = true
+      setPhase('thinking')
+      historyRef.current = [...historyRef.current, { role: 'user' as const, content: productQuestion(product, barcode) }].slice(-8)
+      askAssistant(historyRef.current, profile).then(answer => {
+        if (!activeRef.current) return
+        historyRef.current = [...historyRef.current, { role: 'assistant' as const, content: answer }].slice(-8)
+        lastAnswerRef.current = answer
+        setHasAnswer(true)
+        playAnswer(answer)
+      }).catch(() => {
+        processingRef.current = false
+        pause('Não consegui explicar o produto agora. Tente escanear novamente.')
+      })
+    }
     listen()
 
     return () => {
@@ -251,29 +292,9 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
     error: 'Chamada pausada'
   }[phase]
 
-  return <div className="voice-backdrop" role="dialog" aria-modal="true" aria-label="Chamada com Mila">
-    <div className="voice-call">
-      <div className="voice-topline"><span className="voice-live-dot"/> CHAMADA COM A MILA</div>
-      <div className={`voice-avatar ${phase}`}><img src="/brocolis-falante.webp" alt="Brócolis animado, personagem da assistente Mila"/></div>
-      <h2>Mila está aqui 🌱</h2>
-      <p className="voice-status" aria-live="polite">{label}</p>
-      {error && <p className="voice-error" role="alert">{error}</p>}
-      <div className="voice-wave" aria-hidden="true"><span/><span/><span/><span/><span/></div>
-      <label className="voice-picker">Voz da Mila
-        <select value={voices.some(voice => voice.voiceURI === voiceUri) ? voiceUri : ''} onChange={event => {
-          const next = event.target.value
-          voiceUriRef.current = next
-          setVoiceUri(next)
-          try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
-        }}>
-          <option value="">Voz do aparelho</option>
-          {voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
-        </select>
-      </label>
-      {hasAnswer && <button className="voice-replay" type="button" onClick={() => replayRef.current()}><Volume2 size={18}/> Ouvir novamente</button>}
-      {phase === 'error' && <button className="voice-retry" type="button" onClick={() => retryRef.current()}><Mic size={18}/> Tocar para falar</button>}
-      <div className="voice-actions"><span><Mic size={17}/> Microfone {phase === 'listening' ? 'ativo' : 'em espera'}</span><button type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff size={22}/></button></div>
-      <small>Sua fala e as respostas não aparecem como texto durante a chamada.</small>
-    </div>
-  </div>
+  return <CallScreen phase={phase} label={micOn ? label : 'Microfone desligado'} error={error} micOn={micOn} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerChangeRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
+    voiceUriRef.current = next
+    setVoiceUri(next)
+    try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
+  }}/>
 }

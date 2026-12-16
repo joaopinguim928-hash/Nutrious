@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, PhoneOff, Volume2 } from 'lucide-react'
 import { askAssistant, transcribeAudio } from './api'
 import type { Profile } from './data'
+import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
 type CallAudio = { streamPromise: Promise<MediaStream>; context: AudioContext }
@@ -21,11 +21,17 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
   const [micConnected, setMicConnected] = useState(false)
+  const [micMuted, setMicMuted] = useState(false)
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
   const voiceUriRef = useRef(voiceUri)
   const replayRef = useRef<() => void>(() => {})
   const retryRef = useRef<() => void>(() => {})
+  const toggleMicRef = useRef<() => void>(() => {})
+  const scannerRef = useRef<(open: boolean) => void>(() => {})
+  const productRef = useRef<(product: ScannedProduct, barcode: string) => void>(() => {})
+  const micMutedRef = useRef(false)
+  const scannerOpenRef = useRef(false)
 
   useEffect(() => {
     const synthesis = window.speechSynthesis
@@ -39,6 +45,8 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     let active = true
     let listening = false
     let busy = false
+    let productPending = false
+    let discardRecording = false
     let recorder: MediaRecorder | null = null
     let stream: MediaStream | null = null
     let animation = 0
@@ -77,10 +85,11 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
           source = context.createMediaStreamSource(replacement)
           source.connect(analyser!)
         }
+        stream?.getAudioTracks().forEach(track => { track.enabled = !micMutedRef.current })
         listening = true
-        busy = false
+        busy = micMutedRef.current || scannerOpenRef.current
         setMicConnected(true)
-        setPhase('listening')
+        setPhase(micMutedRef.current ? 'connecting' : 'listening')
         setError('')
       } catch {
         pause('O Safari interrompeu o microfone. Encerre e inicie outra chamada.')
@@ -160,6 +169,47 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       window.speechSynthesis.cancel()
       void resumeListening()
     }
+    toggleMicRef.current = () => {
+      micMutedRef.current = !micMutedRef.current
+      setMicMuted(micMutedRef.current)
+      stream?.getAudioTracks().forEach(track => { track.enabled = !micMutedRef.current })
+      if (micMutedRef.current) {
+        if (recorder?.state === 'recording') { discardRecording = true; recorder.stop() }
+        busy = true
+      } else if (!productPending && !utterance && !scannerOpenRef.current) {
+        busy = false
+        if (stream?.getAudioTracks().some(track => track.readyState === 'live')) setPhase('listening')
+      }
+    }
+    scannerRef.current = open => {
+      scannerOpenRef.current = open
+      if (open) {
+        if (recorder?.state === 'recording') { discardRecording = true; recorder.stop() }
+        busy = true
+      } else if (!productPending && !utterance && !micMutedRef.current) busy = false
+    }
+    productRef.current = (product, barcode) => {
+      productPending = true
+      if (recorder?.state === 'recording') { discardRecording = true; recorder.stop() }
+      busy = true
+      clearTimer()
+      clearSpeechWatch()
+      utterance = null
+      window.speechSynthesis.cancel()
+      setPhase('thinking')
+      history.push({ role: 'user', content: productQuestion(product, barcode) })
+      askAssistant(history.slice(-8), profile).then(answer => {
+        if (!active) return
+        productPending = false
+        history.push({ role: 'assistant', content: answer })
+        lastAnswer = answer
+        setHasAnswer(true)
+        play(answer)
+      }).catch(cause => {
+        productPending = false
+        pause(`Não consegui explicar o produto: ${cause instanceof Error ? cause.message : 'tente novamente.'}`)
+      })
+    }
 
     const processRecording = async (blob: Blob) => {
       if (!active) return
@@ -203,6 +253,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         current.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
         current.onstop = () => {
           if (recorder === current) recorder = null
+          if (discardRecording || micMutedRef.current || scannerOpenRef.current) { discardRecording = false; return }
           if (recordingError) return
           if (active && chunks.length) void processRecording(new Blob(chunks, { type: current.mimeType }))
           else if (active) void resumeListening()
@@ -220,7 +271,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         for (const sample of samples) { const value = (sample - 128) / 128; sum += value * value }
         const level = Math.sqrt(sum / samples.length)
         const now = performance.now()
-        if (listening && !busy) {
+        if (listening && !busy && !micMutedRef.current && !scannerOpenRef.current) {
           if (!recorder) noiseFloor = noiseFloor * 0.98 + Math.min(level, 0.02) * 0.02
           const speaking = level > Math.max(0.018, noiseFloor * 3)
           if (speaking) {
@@ -266,29 +317,9 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     speaking: 'Mila está falando', error: 'Chamada pausada'
   }[phase]
 
-  return <div className="voice-backdrop" role="dialog" aria-modal="true" aria-label="Chamada com Mila">
-    <div className="voice-call">
-      <div className="voice-topline"><span className="voice-live-dot"/> CHAMADA COM A MILA</div>
-      <div className={`voice-avatar ${phase}`}><img src="/brocolis-falante.webp" alt="Brócolis animado, personagem da assistente Mila"/></div>
-      <h2>Mila está aqui 🌱</h2>
-      <p className="voice-status" aria-live="polite">{label}</p>
-      {error && <p className="voice-error" role="alert">{error}</p>}
-      <div className="voice-wave" aria-hidden="true"><span/><span/><span/><span/><span/></div>
-      <label className="voice-picker">Voz da Mila
-        <select value={voices.some(voice => voice.voiceURI === voiceUri) ? voiceUri : ''} onChange={event => {
-          const next = event.target.value
-          voiceUriRef.current = next
-          setVoiceUri(next)
-          try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
-        }}>
-          <option value="">Voz do aparelho</option>
-          {voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
-        </select>
-      </label>
-      {hasAnswer && <button className="voice-replay" type="button" onClick={() => replayRef.current()}><Volume2 size={18}/> Ouvir novamente</button>}
-      {phase === 'error' && <button className="voice-retry" type="button" onClick={() => retryRef.current()}><Mic size={18}/> Tentar novamente</button>}
-      <div className="voice-actions"><span><Mic size={17}/> Microfone {micConnected ? 'ligado' : phase === 'error' ? 'indisponível' : 'conectando'}</span><button type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff size={22}/></button></div>
-      <small>Sua fala e as respostas não aparecem como texto durante a chamada.</small>
-    </div>
-  </div>
+  return <CallScreen phase={phase} label={micMuted ? 'Microfone desligado' : label} error={error} micOn={micConnected && !micMuted} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
+    voiceUriRef.current = next
+    setVoiceUri(next)
+    try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
+  }}/>
 }
