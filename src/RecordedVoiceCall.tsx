@@ -41,20 +41,47 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     let stream: MediaStream | null = null
     let animation = 0
     let timer: ReturnType<typeof setTimeout> | null = null
+    let speechWatch: ReturnType<typeof setInterval> | null = null
+    let speechLimit: ReturnType<typeof setTimeout> | null = null
     let utterance: SpeechSynthesisUtterance | null = null
     let lastAnswer = ''
     let lastSpeech = 0
     let recordingSince = 0
     let noiseFloor = 0.005
+    let analyser: AnalyserNode | null = null
+    let source: MediaStreamAudioSourceNode | null = null
     const history: VoiceMessage[] = []
     const context = audio.context
 
     const clearTimer = () => { if (timer) clearTimeout(timer); timer = null }
-    const resumeListening = () => {
+    const clearSpeechWatch = () => {
+      if (speechWatch) clearInterval(speechWatch)
+      if (speechLimit) clearTimeout(speechLimit)
+      speechWatch = null
+      speechLimit = null
+    }
+    const resumeListening = async () => {
       if (!active) return
-      listening = true
-      setPhase('listening')
-      setError('')
+      setPhase('connecting')
+      try {
+        if (context.state !== 'running') await context.resume()
+        if (!active) return
+        if (!stream?.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)) {
+          const replacement = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+          if (!active) { replacement.getTracks().forEach(track => track.stop()); return }
+          source?.disconnect()
+          stream?.getTracks().forEach(track => track.stop())
+          stream = replacement
+          source = context.createMediaStreamSource(replacement)
+          source.connect(analyser!)
+        }
+        stream?.getAudioTracks().forEach(track => { track.enabled = true })
+        listening = true
+        setPhase('listening')
+        setError('')
+      } catch {
+        pause('O Safari interrompeu o microfone. Encerre e inicie outra chamada.')
+      }
     }
     const pause = (message: string) => {
       if (!active) return
@@ -66,6 +93,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       if (!active) return
       listening = false
       clearTimer()
+      clearSpeechWatch()
       window.speechSynthesis.cancel()
       const spoken = new SpeechSynthesisUtterance(answer)
       spoken.lang = 'pt-BR'
@@ -75,22 +103,35 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       if (voiceUriRef.current && selected) spoken.voice = selected
       utterance = spoken
       let started = false
+      const finishSpeech = () => {
+        if (!active || utterance !== spoken) return
+        clearTimer()
+        clearSpeechWatch()
+        utterance = null
+        if (window.speechSynthesis.speaking) window.speechSynthesis.cancel()
+        setPhase('connecting')
+        timer = setTimeout(() => { void resumeListening() }, 800)
+      }
       spoken.onstart = () => {
         if (!active || utterance !== spoken) return
         started = true
         clearTimer()
         setPhase('speaking')
+        let silentChecks = 0
+        const startedAt = Date.now()
+        speechWatch = setInterval(() => {
+          if (!active || utterance !== spoken || Date.now() - startedAt < 1800) return
+          silentChecks = window.speechSynthesis.speaking ? 0 : silentChecks + 1
+          if (silentChecks >= 3) finishSpeech()
+        }, 400)
+        speechLimit = setTimeout(finishSpeech, Math.min(180000, Math.max(15000, answer.length * 110 + 5000)))
       }
-      spoken.onend = () => {
-        if (!active || utterance !== spoken) return
-        clearTimer()
-        utterance = null
-        setPhase('connecting')
-        timer = setTimeout(resumeListening, 1000)
-      }
+      spoken.onend = finishSpeech
       spoken.onerror = () => {
         if (utterance !== spoken) return
+        if (started && !window.speechSynthesis.speaking) { finishSpeech(); return }
         clearTimer()
+        clearSpeechWatch()
         utterance = null
         pause('O áudio não foi reproduzido. Toque em “Ouvir novamente”.')
       }
@@ -100,6 +141,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       timer = setTimeout(() => {
         if (!started && utterance === spoken) {
           utterance = null
+          clearSpeechWatch()
           window.speechSynthesis.cancel()
           pause('O áudio não iniciou. Toque em “Ouvir novamente”.')
         }
@@ -108,19 +150,20 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     replayRef.current = () => { if (lastAnswer) play(lastAnswer) }
     retryRef.current = () => {
       clearTimer()
+      clearSpeechWatch()
       utterance = null
       window.speechSynthesis.cancel()
-      resumeListening()
+      void resumeListening()
     }
 
     const processRecording = async (blob: Blob) => {
       if (!active) return
-      if (blob.size < 1000 || blob.size > 1_300_000) { resumeListening(); return }
+      if (blob.size < 1000 || blob.size > 1_300_000) { void resumeListening(); return }
       setPhase('thinking')
       try {
         const transcript = (await transcribeAudio(await toBase64(blob))).trim()
         if (!active) return
-        if (!transcript) { resumeListening(); return }
+        if (!transcript) { void resumeListening(); return }
         history.push({ role: 'user', content: transcript })
         const answer = await askAssistant(history.slice(-8), profile)
         if (!active) return
@@ -136,15 +179,15 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     audio.streamPromise.then(readyStream => {
       if (!active) { readyStream.getTracks().forEach(track => track.stop()); return }
       stream = readyStream
-      const source = context.createMediaStreamSource(readyStream)
-      const analyser = context.createAnalyser()
+      source = context.createMediaStreamSource(readyStream)
+      analyser = context.createAnalyser()
       analyser.fftSize = 1024
       source.connect(analyser)
       const samples = new Uint8Array(analyser.fftSize)
       const mimeType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(type => MediaRecorder.isTypeSupported(type))
       const startRecording = (now: number) => {
         if (recorder) return
-        const current = new MediaRecorder(readyStream, mimeType ? { mimeType } : undefined)
+        const current = new MediaRecorder(stream!, mimeType ? { mimeType } : undefined)
         const chunks: BlobPart[] = []
         let recordingError = false
         current.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
@@ -152,7 +195,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
           if (recorder === current) recorder = null
           if (recordingError) return
           if (active && chunks.length) void processRecording(new Blob(chunks, { type: current.mimeType }))
-          else if (active) resumeListening()
+          else if (active) void resumeListening()
         }
         current.onerror = () => { recordingError = true; pause('O microfone parou de gravar. Encerre e inicie outra chamada.') }
         recorder = current
@@ -162,7 +205,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       }
       const tick = () => {
         if (!active) return
-        analyser.getByteTimeDomainData(samples)
+        analyser!.getByteTimeDomainData(samples)
         let sum = 0
         for (const sample of samples) { const value = (sample - 128) / 128; sum += value * value }
         const level = Math.sqrt(sum / samples.length)
@@ -184,7 +227,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       }
       void context.resume().then(() => {
         if (!active) return
-        resumeListening()
+        void resumeListening()
         animation = requestAnimationFrame(tick)
       }).catch(() => pause('Não foi possível ativar o microfone. Encerre e inicie outra chamada.'))
     }).catch(() => pause('Permita o uso do microfone no Safari e inicie outra chamada.'))
@@ -193,8 +236,10 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       active = false
       listening = false
       clearTimer()
+      clearSpeechWatch()
       cancelAnimationFrame(animation)
       if (recorder?.state === 'recording') recorder.stop()
+      source?.disconnect()
       stream?.getTracks().forEach(track => track.stop())
       void audio.streamPromise.then(readyStream => readyStream.getTracks().forEach(track => track.stop())).catch(() => {})
       void context.close()
