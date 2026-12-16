@@ -20,6 +20,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
+  const [micConnected, setMicConnected] = useState(false)
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
   const voiceUriRef = useRef(voiceUri)
@@ -37,6 +38,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
   useEffect(() => {
     let active = true
     let listening = false
+    let busy = false
     let recorder: MediaRecorder | null = null
     let stream: MediaStream | null = null
     let animation = 0
@@ -50,6 +52,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     let noiseFloor = 0.005
     let analyser: AnalyserNode | null = null
     let source: MediaStreamAudioSourceNode | null = null
+    let silentOutput: GainNode | null = null
     const history: VoiceMessage[] = []
     const context = audio.context
 
@@ -62,11 +65,10 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     }
     const resumeListening = async () => {
       if (!active) return
-      setPhase('connecting')
       try {
         if (context.state !== 'running') await context.resume()
         if (!active) return
-        if (!stream?.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)) {
+        if (!stream?.getAudioTracks().some(track => track.readyState === 'live')) {
           const replacement = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
           if (!active) { replacement.getTracks().forEach(track => track.stop()); return }
           source?.disconnect()
@@ -75,8 +77,9 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
           source = context.createMediaStreamSource(replacement)
           source.connect(analyser!)
         }
-        stream?.getAudioTracks().forEach(track => { track.enabled = true })
         listening = true
+        busy = false
+        setMicConnected(true)
         setPhase('listening')
         setError('')
       } catch {
@@ -86,12 +89,14 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     const pause = (message: string) => {
       if (!active) return
       listening = false
+      busy = true
+      setMicConnected(Boolean(stream?.getAudioTracks().some(track => track.readyState === 'live')))
       setPhase('error')
       setError(message)
     }
     const play = (answer: string) => {
       if (!active) return
-      listening = false
+      busy = true
       clearTimer()
       clearSpeechWatch()
       window.speechSynthesis.cancel()
@@ -183,6 +188,11 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       analyser = context.createAnalyser()
       analyser.fftSize = 1024
       source.connect(analyser)
+      // O ganho zero mantém o grafo de áudio em execução sem reproduzir o microfone.
+      silentOutput = context.createGain()
+      silentOutput.gain.value = 0
+      analyser.connect(silentOutput)
+      silentOutput.connect(context.destination)
       const samples = new Uint8Array(analyser.fftSize)
       const mimeType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(type => MediaRecorder.isTypeSupported(type))
       const startRecording = (now: number) => {
@@ -210,7 +220,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         for (const sample of samples) { const value = (sample - 128) / 128; sum += value * value }
         const level = Math.sqrt(sum / samples.length)
         const now = performance.now()
-        if (listening) {
+        if (listening && !busy) {
           if (!recorder) noiseFloor = noiseFloor * 0.98 + Math.min(level, 0.02) * 0.02
           const speaking = level > Math.max(0.018, noiseFloor * 3)
           if (speaking) {
@@ -218,7 +228,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
             lastSpeech = now
           }
           if (recorder && ((now - lastSpeech > 1000 && now - recordingSince > 650) || now - recordingSince > 12000)) {
-            listening = false
+            busy = true
             setPhase('thinking')
             recorder.stop()
           }
@@ -235,11 +245,13 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     return () => {
       active = false
       listening = false
+      busy = true
       clearTimer()
       clearSpeechWatch()
       cancelAnimationFrame(animation)
       if (recorder?.state === 'recording') recorder.stop()
       source?.disconnect()
+      silentOutput?.disconnect()
       stream?.getTracks().forEach(track => track.stop())
       void audio.streamPromise.then(readyStream => readyStream.getTracks().forEach(track => track.stop())).catch(() => {})
       void context.close()
@@ -249,7 +261,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
   }, [audio, profile])
 
   const label = {
-    connecting: 'Abrindo o microfone...', listening: 'Pode falar, estou ouvindo',
+    connecting: 'Preparando a conversa...', listening: 'Pode falar, estou ouvindo',
     thinking: 'Mila está pensando...', preparing: 'Preparando o áudio...',
     speaking: 'Mila está falando', error: 'Chamada pausada'
   }[phase]
@@ -275,7 +287,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       </label>
       {hasAnswer && <button className="voice-replay" type="button" onClick={() => replayRef.current()}><Volume2 size={18}/> Ouvir novamente</button>}
       {phase === 'error' && <button className="voice-retry" type="button" onClick={() => retryRef.current()}><Mic size={18}/> Tentar novamente</button>}
-      <div className="voice-actions"><span><Mic size={17}/> Microfone {phase === 'listening' ? 'ativo' : 'em espera'}</span><button type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff size={22}/></button></div>
+      <div className="voice-actions"><span><Mic size={17}/> Microfone {micConnected ? 'ligado' : phase === 'error' ? 'indisponível' : 'conectando'}</span><button type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff size={22}/></button></div>
       <small>Sua fala e as respostas não aparecem como texto durante a chamada.</small>
     </div>
   </div>
