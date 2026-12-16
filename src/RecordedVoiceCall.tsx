@@ -16,6 +16,27 @@ function toBase64(blob: Blob): Promise<string> {
   })
 }
 
+async function containsVoice(blob: Blob): Promise<boolean> {
+  try {
+    const decoder = new OfflineAudioContext(1, 44100, 44100)
+    const decoded = await decoder.decodeAudioData(await blob.arrayBuffer())
+    const samples = decoded.getChannelData(0)
+    const windowSize = Math.max(1024, Math.floor(decoded.sampleRate / 12))
+    for (let start = 0; start < samples.length; start += windowSize) {
+      let energy = 0, count = 0
+      for (let index = start; index < Math.min(start + windowSize, samples.length); index += 8) {
+        energy += samples[index] * samples[index]
+        count++
+      }
+      if (count && Math.sqrt(energy / count) > 0.009) return true
+    }
+    return false
+  } catch {
+    // Alguns formatos de gravação do Safari não podem ser decodificados localmente.
+    return true
+  }
+}
+
 export default function RecordedVoiceCall({ profile, audio, onClose }: { profile: Profile; audio: CallAudio; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
@@ -215,8 +236,10 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     const processRecording = async (blob: Blob) => {
       if (!active) return
       if (blob.size < 1000 || blob.size > 1_300_000) { void resumeListening(); return }
-      setPhase('thinking')
       try {
+        if (!await containsVoice(blob)) { if (active) void resumeListening(); return }
+        if (!active) return
+        setPhase('thinking')
         const transcript = (await transcribeAudio(await toBase64(blob))).trim()
         if (!active) return
         if (!transcript) { void resumeListening(); return }
