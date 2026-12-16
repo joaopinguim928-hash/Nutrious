@@ -3,6 +3,7 @@
   "functions": {
     "api/chat.ts": { "includeFiles": "server/handlers.ts" },
     "api/plan.ts": { "includeFiles": "server/handlers.ts" },
-    "api/offers.ts": { "includeFiles": "server/handlers.ts" }
+    "api/offers.ts": { "includeFiles": "server/handlers.ts" },
+    "api/transcribe.ts": { "includeFiles": "server/handlers.ts" }
   }
 }
