@@ -166,6 +166,18 @@ function searchItems(question: string, context: AssistantContext) {
     .replace(/[?.!]+$/g, '').trim()
   return uniqueNames(tail.split(/\s*(?:,|;|\s+e\s+)\s*/i).map(item => item.replace(/^(?:o|a|os|as|um|uma)\s+/i, '').trim().slice(0, 60)).filter(Boolean)).slice(0, 8)
 }
+function priceAnswer(items: string[], offers: { item: string; store: string; price: number }[], city: string, remaining: number) {
+  const best = items.flatMap(item => {
+    const found = offers.filter(offer => offer.item === item).sort((a, b) => a.price - b.price)[0]
+    return found ? [`${item}: R$ ${found.price.toFixed(2).replace('.', ',')} em ${found.store}`] : []
+  })
+  const missing = items.filter(item => !offers.some(offer => offer.item === item))
+  const parts = [best.length ? `Encontrei estes preços online para ${city}: ${best.join('; ')}.` : `Pesquisei os produtos para ${city}, mas não encontrei ofertas com preço, loja e link verificáveis agora.`]
+  if (missing.length) parts.push(`Sem oferta verificável: ${missing.join(', ')}.`)
+  if (remaining) parts.push(`Ainda há ${remaining} ingredientes no cardápio além dos 24 consultados nesta busca.`)
+  if (best.length) parts.push('Confira o preço e a disponibilidade na loja antes de comprar.')
+  return parts.join(' ')
+}
 async function lookupProduct(question: string) {
   const barcode = question.match(/\b\d{8,14}\b/)?.[0]
   let url: string
@@ -194,20 +206,22 @@ async function handleChat(body: Record<string, unknown>, env: Env) {
   const plain = normalizeQuestion(question)
   let offers: { item: string; title: string; store: string; price: number; url: string; checkedAt: string }[] = []
   let research = ''
-  if (!/^\s*escaneei o produto/i.test(question) && /(preco|oferta|quanto (?:custa|custam|esta|ta)|mais barato|pesquis\w*.*(?:compr|mercad))/.test(plain)) {
-    const allItems = searchItems(question, context)
+  if (!/^\s*escaneei o produto/i.test(question) && /(preco|oferta|quanto (?:custa|custam|esta|ta)|mais barato|pesquis\w*.*(?:compr|mercad|cardapio|lista de compras|despensa))/.test(plain)) {
+    const recentQuestion = messages.slice(0, -1).reverse().find(message => message && message.role === 'user' && typeof message.content === 'string' && /(cardapio|plano alimentar|refeicoes da semana|lista de compras|o que falta|despensa)/.test(normalizeQuestion(message.content))) as { content: string } | undefined
+    const genericPrices = /\b(todos?|todas?|esses?|essas?|quais?)\b/.test(plain) && /(preco|oferta)/.test(plain) && !/(cardapio|plano alimentar|refeicoes da semana|lista de compras|o que falta|despensa)/.test(plain)
+    const lookupQuestion = genericPrices && recentQuestion ? `${question} ${recentQuestion.content}` : question
+    const allItems = searchItems(lookupQuestion, context)
     const items = allItems.slice(0, 24)
-    if (!items.length) research = /cardapio|plano alimentar|refeicoes da semana/.test(plain) ? 'Pesquisa de preços: o cardápio não contém ingredientes disponíveis para consultar. Peça para criar ou atualizar o cardápio; não pesquise a expressão usada pelo usuário nem invente ofertas.' : 'Pesquisa de preços: não há itens disponíveis para consultar. Não invente ofertas.'
-    else if (!String(p.city || '').trim()) research = 'Pesquisa de preços: cidade ausente no perfil. Peça para o usuário informar a cidade nas configurações.'
+    if (!items.length) return { answer: /cardapio|plano alimentar|refeicoes da semana/.test(normalizeQuestion(lookupQuestion)) ? 'Não encontrei ingredientes no seu cardápio. Crie ou atualize o cardápio para eu pesquisar os preços.' : 'Não encontrei produtos para pesquisar. Diga quais itens você quer consultar.', offers }
+    else if (!String(p.city || '').trim()) return { answer: 'Para pesquisar preços, informe sua cidade nas configurações.', offers }
     else {
       try {
         for (let start = 0; start < items.length; start += 8) {
           offers.push(...(await handleOffers({ items: items.slice(start, start + 8), city: p.city, cep: p.cep }, env)).offers)
         }
-        const missing = items.filter(item => !offers.some(offer => offer.item === item))
-        research = `Ingredientes ou produtos consultados: ${JSON.stringify(items)}. Ofertas verificáveis consultadas agora em ${String(p.city).slice(0, 80)}: ${JSON.stringify(offers)}. Itens sem oferta verificável: ${JSON.stringify(missing)}.${allItems.length > items.length ? ` Há mais ${allItems.length - items.length} itens no cardápio; explique que esta consulta cobriu os primeiros ${items.length}.` : ''} Mencione preços e lojas somente das ofertas presentes; os links e a data aparecem na interface.`
+        return { answer: priceAnswer(items, offers, String(p.city).slice(0, 80), allItems.length - items.length), offers }
       } catch (cause) {
-        research = `Pesquisa de preços indisponível: ${cause instanceof Error ? cause.message : 'erro na consulta'}. Informe que não conseguiu consultar preços agora; não invente valores.`
+        return { answer: offers.length ? `${priceAnswer(items, offers, String(p.city).slice(0, 80), allItems.length - items.length)} Não consegui concluir todas as consultas agora.` : 'Não consegui consultar os preços agora. Tente novamente em instantes.', offers }
       }
     }
   } else if (!/^\s*escaneei o produto/i.test(question) && (/\b\d{8,14}\b/.test(question) || /(pesquis\w*|busc\w*|consult\w*|procure|procurar).*(produto|rotulo|informac\w* nutricionais)/.test(plain))) {

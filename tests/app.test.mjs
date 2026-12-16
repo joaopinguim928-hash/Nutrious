@@ -122,12 +122,14 @@ test('Mila consulta ofertas reais e usa despensa e cardápio na resposta', async
   process.env.CLOUDFLARE_ACOUNT_ID = 'account'
   process.env.CLOUDFLARE_API_TOKEN = 'test-token'
   process.env.TAVILY_API_KEY = 'tavily-token'
-  let system = ''
+  const queries = []
   globalThis.fetch = async (url, options) => {
     if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
-    if (String(url) === 'https://api.tavily.com/search') return Response.json({ results: [{ title: 'Banana R$ 4,90', url: 'https://mercado.example/banana', content: 'Banana por R$ 4,90' }] })
-    system = JSON.parse(options.body).messages[0].content
-    return Response.json({ success: true, result: { response: 'Encontrei banana por R$ 4,90 no mercado.example.' } })
+    if (String(url) === 'https://api.tavily.com/search') {
+      queries.push(JSON.parse(options.body).query)
+      return Response.json({ results: [{ title: 'Banana R$ 4,90', url: 'https://mercado.example/banana', content: 'Banana por R$ 4,90' }] })
+    }
+    throw new Error('A resposta de preço não deve depender do modelo de IA')
   }
   try {
     const body = { profile: { city: 'Campinas', cep: '13000000' }, context: { pantry: [{ name: 'Aveia', grams: 300 }], plan: [{ date: '2026-12-16', meals: [{ title: 'Bowl de banana', slot: 'Café da manhã', ingredients: [{ name: 'Banana', grams: 100 }] }] }], needs: [{ name: 'Banana', grams: 200 }] }, messages: [{ role: 'user', content: 'Qual é o preço de banana?' }] }
@@ -135,9 +137,8 @@ test('Mila consulta ofertas reais e usa despensa e cardápio na resposta', async
     assert.equal(response.status, 200)
     const result = await response.json()
     assert.equal(result.offers[0].url, 'https://mercado.example/banana')
-    assert.match(system, /Aveia/)
-    assert.match(system, /Bowl de banana/)
-    assert.match(system, /"price":4\.9/)
+    assert.match(result.answer, /banana: R\$ 4,90 em mercado\.example/i)
+    assert.equal(queries.length, 1)
   } finally { globalThis.fetch = originalFetch; process.env = previous }
 })
 
@@ -173,6 +174,49 @@ test('Mila pesquisa ingredientes do cardápio em vez de buscar a frase do usuár
     assert.equal((await handle('chat', request('Pesquise os preços do que falta comprar para o meu cardápio'))).status, 200)
     assert.equal(queries.length, 1)
     assert.match(queries[0], /^Aveia comprar/)
+  } finally { globalThis.fetch = originalFetch; process.env = previous }
+})
+
+test('Mila informa todos os preços encontrados em uma pergunta de acompanhamento', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.TAVILY_API_KEY = 'tavily-token'
+  const queries = []
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
+    if (String(url) === 'https://api.tavily.com/search') {
+      const query = JSON.parse(options.body).query
+      queries.push(query)
+      const name = query.startsWith('Banana') ? 'Banana' : 'Aveia'
+      return Response.json({ results: [{ title: `${name} R$ 4,90`, url: `https://mercado.example/${name.toLowerCase()}`, content: `${name} por R$ 4,90` }] })
+    }
+    throw new Error('A lista de preços não deve depender do modelo de IA')
+  }
+  try {
+    const chatBody = {
+      profile: { city: 'Campinas' },
+      context: { pantry: [], needs: [], plan: [{ date: '2026-12-16', meals: [{ title: 'Bowl', slot: 'Almoço', ingredients: [{ name: 'Banana', grams: 100 }, { name: 'Aveia', grams: 40 }] }] }] },
+      messages: [
+        { role: 'user', content: 'Pesquise os produtos do meu cardápio' },
+        { role: 'assistant', content: 'Encontrei algumas ofertas. Quais produtos você quer saber?' },
+        { role: 'user', content: 'Quero saber todos os preços' }
+      ]
+    }
+    const request = (messages) => new Request('https://nutrious.vercel.app/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test' }, body: JSON.stringify({ ...chatBody, messages }) })
+    const first = await handle('chat', request(chatBody.messages.slice(0, 1)))
+    assert.equal(first.status, 200)
+    assert.match((await first.json()).answer, /Banana: R\$ 4,90/)
+    queries.length = 0
+    const response = await handle('chat', request(chatBody.messages))
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    assert.match(result.answer, /Banana: R\$ 4,90/)
+    assert.match(result.answer, /Aveia: R\$ 4,90/)
+    assert.equal(result.offers.length, 2)
+    assert.equal(queries.length, 2)
+    assert.ok(queries.every(query => !query.includes('todos os preços')))
   } finally { globalThis.fetch = originalFetch; process.env = previous }
 })
 
