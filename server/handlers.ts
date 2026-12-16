@@ -133,6 +133,22 @@ async function handleChat(body: Record<string, unknown>, env: Env) {
   const result = await runAI([{ role: 'system', content: system }, ...safeMessages], 700, 0.6, env)
   return { answer: textFromAI(result).trim() }
 }
+async function handleTranscribe(body: Record<string, unknown>, env: Env) {
+  const audio = body.audio
+  if (typeof audio !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio) || audio.length > 1_800_000) {
+    throw new Error('Áudio inválido ou muito longo. Fale uma frase mais curta.')
+  }
+  const accountId = env.CLOUDFLARE_ACCOUNT_ID || env.CLOUDFLARE_ACOUNT_ID
+  if (!accountId || !env.CLOUDFLARE_API_TOKEN) throw new Error('Configure a Cloudflare Workers AI na Vercel.')
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/openai/whisper-large-v3-turbo`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audio, task: 'transcribe', language: 'pt', vad_filter: true })
+  })
+  const data = await response.json().catch(() => ({})) as { success?: boolean; result?: { text?: string }; errors?: { message?: string }[] }
+  if (!response.ok || data.success === false) throw new Error(data.errors?.[0]?.message || `Transcrição indisponível (${response.status}).`)
+  return { text: data.result?.text?.trim() || '' }
+}
 async function handleOffers(body: Record<string, unknown>, env: Env) {
   if (!env.TAVILY_API_KEY) throw new Error('Configure TAVILY_API_KEY na Vercel.')
   const items = Array.isArray(body.items) ? body.items.filter((x): x is string => typeof x === 'string').slice(0, 8) : []
@@ -159,14 +175,14 @@ async function handleOffers(body: Record<string, unknown>, env: Env) {
   return { offers }
 }
 
-export async function handle(route: 'plan' | 'chat' | 'offers', req: Request): Promise<Response> {
+export async function handle(route: 'plan' | 'chat' | 'offers' | 'transcribe', req: Request): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405)
   const env = process.env
   try {
     if (!await authenticated(req, env)) return json({ error: 'Entre na sua conta para continuar.' }, 401)
-    if (Number(req.headers.get('content-length') || 0) > 50000) return json({ error: 'Solicitação muito grande.' }, 413)
+    if (Number(req.headers.get('content-length') || 0) > (route === 'transcribe' ? 1_900_000 : 50000)) return json({ error: 'Solicitação muito grande.' }, 413)
     const body = await req.json() as Record<string, unknown>
-    const result = route === 'plan' ? await handlePlan(body, env) : route === 'chat' ? await handleChat(body, env) : await handleOffers(body, env)
+    const result = route === 'plan' ? await handlePlan(body, env) : route === 'chat' ? await handleChat(body, env) : route === 'transcribe' ? await handleTranscribe(body, env) : await handleOffers(body, env)
     return json(result)
   } catch (error) {
     console.error(`API ${route}:`, error instanceof Error ? error.message : 'Erro inesperado.')

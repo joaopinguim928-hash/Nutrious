@@ -4,7 +4,7 @@ import { askAssistant } from './api'
 import type { Profile } from './data'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
-type RecognitionEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> }
+type RecognitionEvent = { resultIndex?: number; results: ArrayLike<ArrayLike<{ transcript: string; confidence?: number }>> }
 type RecognitionError = { error: string }
 type Recognition = {
   lang: string
@@ -41,6 +41,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
   const activeRef = useRef(false)
   const processingRef = useRef(false)
   const historyRef = useRef<VoiceMessage[]>([])
+  const restartCountRef = useRef(0)
 
   useEffect(() => {
     if (!window.speechSynthesis) return
@@ -90,7 +91,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       discardRecognition()
       const recognition = new RecognitionClass()
       recognition.lang = 'pt-BR'
-      recognition.continuous = false
+      recognition.continuous = true
       recognition.interimResults = false
       recognitionRef.current = recognition
       let startedListening = false
@@ -100,16 +101,16 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       recognition.onstart = () => {
         if (recognitionRef.current !== recognition || !activeRef.current) return
         startedListening = true
+        restartCountRef.current = 0
         if (listenTimerRef.current) clearTimeout(listenTimerRef.current)
         listenTimerRef.current = null
         setPhase('listening')
       }
       recognition.onresult = event => {
         if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current) return
-        const spoken = event.results[0]?.[0]?.transcript?.trim()
+        const spoken = event.results[event.resultIndex ?? event.results.length - 1]?.[0]?.transcript?.trim()
         if (!spoken) return
         processingRef.current = true
-        discardRecognition()
         setPhase('thinking')
         historyRef.current = [...historyRef.current, { role: 'user' as const, content: spoken }].slice(-8)
         askAssistant(historyRef.current, profile).then(answer => {
@@ -125,39 +126,46 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       }
       recognition.onerror = event => {
         if (recognitionRef.current !== recognition || !activeRef.current) return
-        if (event.error === 'aborted') return
-        recognitionFailed = true
+        if (event.error === 'aborted' || event.error === 'no-speech') return
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          recognitionFailed = true
           pause('Permita o uso do microfone nas configurações do navegador e toque para tentar de novo.')
-        } else if (event.error === 'no-speech') {
-          pause('Não ouvi sua voz. Toque no microfone e fale novamente.')
-        } else {
-          pause('O reconhecimento de voz falhou. Verifique a conexão e toque para tentar de novo.')
         }
       }
       recognition.onend = () => {
-        if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current) return
+        if (recognitionRef.current !== recognition || !activeRef.current) return
         recognitionRef.current = null
-        if (!recognitionFailed) pause('O microfone parou de ouvir. Toque nele para continuar.')
+        if (recognitionFailed || processingRef.current) return
+        setPhase('connecting')
+        listenTimerRef.current = setTimeout(listen, 500)
       }
       try {
         recognition.start()
         listenTimerRef.current = setTimeout(() => {
           if (!startedListening && recognitionRef.current === recognition && activeRef.current) {
             discardRecognition()
-            pause('O microfone não iniciou. Toque nele para tentar de novo.')
+            restartCountRef.current += 1
+            if (restartCountRef.current < 5) {
+              listenTimerRef.current = setTimeout(listen, Math.min(500 * restartCountRef.current, 2000))
+            } else {
+              pause('O microfone não iniciou automaticamente. Toque nele para tentar de novo.')
+            }
           }
         }, 5000)
       } catch {
         discardRecognition()
-        pause('O Safari não abriu o microfone automaticamente. Toque nele para continuar.')
+        restartCountRef.current += 1
+        if (restartCountRef.current < 5) {
+          listenTimerRef.current = setTimeout(listen, Math.min(500 * restartCountRef.current, 2000))
+        } else {
+          pause('O Safari não abriu o microfone automaticamente. Toque nele para continuar.')
+        }
       }
     }
 
     const playAnswer = (answer: string) => {
       if (!activeRef.current) return
       clearTimers()
-      discardRecognition()
       processingRef.current = true
       utteranceRef.current = null
       window.speechSynthesis.cancel()
@@ -181,9 +189,15 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
         if (utteranceRef.current !== utterance) return
         if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
         utteranceRef.current = null
-        processingRef.current = false
         setPhase('connecting')
-        listenTimerRef.current = setTimeout(listen, 800)
+        listenTimerRef.current = setTimeout(() => {
+          if (!activeRef.current) return
+          processingRef.current = false
+          if (recognitionRef.current) {
+            setPhase('listening')
+            setError('')
+          } else listen()
+        }, 800)
       }
       utterance.onerror = () => {
         if (utteranceRef.current !== utterance) return
@@ -210,9 +224,11 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
 
     retryRef.current = () => {
       clearTimers()
+      discardRecognition()
       utteranceRef.current = null
       window.speechSynthesis.cancel()
       processingRef.current = false
+      restartCountRef.current = 0
       listen()
     }
     listen()

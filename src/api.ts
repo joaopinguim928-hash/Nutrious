@@ -54,6 +54,10 @@ export async function askAssistant(messages: { role: 'user' | 'assistant'; conte
   const data = await request<{ answer: string }>('/chat', { messages, profile })
   return data.answer
 }
+export async function transcribeAudio(audio: string) {
+  const data = await request<{ text: string }>('/transcribe', { audio })
+  return data.text
+}
 export async function findOffers(items: string[], city: string, cep: string): Promise<Offer[]> {
   const data = await request<{ offers: Offer[] }>('/offers', { items, city, cep })
   return data.offers
