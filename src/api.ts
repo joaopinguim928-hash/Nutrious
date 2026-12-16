@@ -1,4 +1,5 @@
 import type { AppData, DayPlan, Offer, Profile } from './data'
+import { shoppingNeeds } from './data'
 
 const endpoint = (import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined)?.replace(/\/$/, '')
 const project = import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined
@@ -50,9 +51,17 @@ export async function generatePlan(profile: Profile): Promise<DayPlan[]> {
   const data = await request<{ plan: DayPlan[] }>('/plan', { profile })
   return data.plan
 }
-export async function askAssistant(messages: { role: 'user' | 'assistant'; content: string }[], profile: Profile) {
-  const data = await request<{ answer: string }>('/chat', { messages, profile })
-  return data.answer
+export type ChatMessage = { role: 'user' | 'assistant'; content: string; offers?: Offer[] }
+export type AssistantReply = { answer: string; offers?: Offer[] }
+export async function askAssistantDetailed(messages: ChatMessage[], data: AppData): Promise<AssistantReply> {
+  return request<AssistantReply>('/chat', { messages, profile: data.profile, context: {
+    pantry: data.pantry.map(item => ({ name: item.name, grams: item.grams, barcode: item.barcode, nutrition: item.nutrition })),
+    plan: data.plan.map(day => ({ date: day.date, meals: day.meals.map(meal => ({ title: meal.title, slot: meal.slot, ingredients: meal.ingredients, steps: meal.steps })) })),
+    needs: data.plan.length ? shoppingNeeds(data).filter(item => !data.checked.includes(item.name)) : []
+  } })
+}
+export async function askAssistant(messages: ChatMessage[], data: AppData) {
+  return (await askAssistantDetailed(messages, data)).answer
 }
 export async function transcribeAudio(audio: string) {
   const data = await request<{ text: string }>('/transcribe', { audio })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { askAssistant } from './api'
-import type { Profile } from './data'
+import { askAssistantDetailed } from './api'
+import type { AppData, Offer, Profile } from './data'
 import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
@@ -24,10 +24,11 @@ type SpeechWindow = Window & {
 }
 const VOICE_KEY = 'nutripomar-voice-uri'
 
-export default function VoiceCall({ profile, onClose }: { profile: Profile; onClose: () => void }) {
+export default function VoiceCall({ profile, data, onClose }: { profile: Profile; data: AppData; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
+  const [offers, setOffers] = useState<Offer[]>([])
   const [micOn, setMicOn] = useState(true)
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
@@ -119,8 +120,10 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
         processingRef.current = true
         setPhase('thinking')
         historyRef.current = [...historyRef.current, { role: 'user' as const, content: spoken }].slice(-8)
-        askAssistant(historyRef.current, profile).then(answer => {
+        askAssistantDetailed(historyRef.current, data).then(reply => {
           if (!activeRef.current) return
+          const answer = reply.answer
+          setOffers(reply.offers || [])
           historyRef.current = [...historyRef.current, { role: 'assistant' as const, content: answer }].slice(-8)
           lastAnswerRef.current = answer
           setHasAnswer(true)
@@ -261,8 +264,10 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       processingRef.current = true
       setPhase('thinking')
       historyRef.current = [...historyRef.current, { role: 'user' as const, content: productQuestion(product, barcode) }].slice(-8)
-      askAssistant(historyRef.current, profile).then(answer => {
+      askAssistantDetailed(historyRef.current, data).then(reply => {
         if (!activeRef.current) return
+        const answer = reply.answer
+        setOffers(reply.offers || [])
         historyRef.current = [...historyRef.current, { role: 'assistant' as const, content: answer }].slice(-8)
         lastAnswerRef.current = answer
         setHasAnswer(true)
@@ -281,7 +286,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       utteranceRef.current = null
       window.speechSynthesis.cancel()
     }
-  }, [profile])
+  }, [profile, data])
 
   const label = {
     connecting: 'Abrindo o microfone...',
@@ -292,7 +297,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
     error: 'Chamada pausada'
   }[phase]
 
-  return <CallScreen phase={phase} label={micOn ? label : 'Microfone desligado'} error={error} micOn={micOn} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerChangeRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
+  return <CallScreen phase={phase} label={micOn ? label : 'Microfone desligado'} error={error} micOn={micOn} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerChangeRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} offers={offers} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
     voiceUriRef.current = next
     setVoiceUri(next)
     try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }

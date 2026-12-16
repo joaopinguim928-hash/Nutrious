@@ -113,3 +113,52 @@ test('chat valida o cookie de sessão sem criar JWT', async () => {
     process.env = previous
   }
 })
+
+test('Mila consulta ofertas reais e usa despensa e cardápio na resposta', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.CLOUDFLARE_ACOUNT_ID = 'account'
+  process.env.CLOUDFLARE_API_TOKEN = 'test-token'
+  process.env.TAVILY_API_KEY = 'tavily-token'
+  let system = ''
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
+    if (String(url) === 'https://api.tavily.com/search') return Response.json({ results: [{ title: 'Banana R$ 4,90', url: 'https://mercado.example/banana', content: 'Banana por R$ 4,90' }] })
+    system = JSON.parse(options.body).messages[0].content
+    return Response.json({ success: true, result: { response: 'Encontrei banana por R$ 4,90 no mercado.example.' } })
+  }
+  try {
+    const body = { profile: { city: 'Campinas', cep: '13000000' }, context: { pantry: [{ name: 'Aveia', grams: 300 }], plan: [{ date: '2026-12-16', meals: [{ title: 'Bowl de banana', slot: 'Café da manhã', ingredients: [{ name: 'Banana', grams: 100 }] }] }], needs: [{ name: 'Banana', grams: 200 }] }, messages: [{ role: 'user', content: 'Qual é o preço de banana?' }] }
+    const response = await handle('chat', new Request('https://nutrious.vercel.app/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test' }, body: JSON.stringify(body) }))
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    assert.equal(result.offers[0].url, 'https://mercado.example/banana')
+    assert.match(system, /Aveia/)
+    assert.match(system, /Bowl de banana/)
+    assert.match(system, /"price":4\.9/)
+  } finally { globalThis.fetch = originalFetch; process.env = previous }
+})
+
+test('Mila consulta produto pelo código de barras e distingue dados ausentes', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.CLOUDFLARE_ACOUNT_ID = 'account'
+  process.env.CLOUDFLARE_API_TOKEN = 'test-token'
+  let system = ''
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
+    if (String(url).includes('world.openfoodfacts.org')) return Response.json({ status: 1, product: { code: '7891234567890', product_name: 'Iogurte teste', nutriments: { 'energy-kcal_100g': 90, sugars_100g: 8 } } })
+    system = JSON.parse(options.body).messages[0].content
+    return Response.json({ success: true, result: { response: 'O produto tem 90 kcal por 100 g; açúcar adicionado não foi informado.' } })
+  }
+  try {
+    const response = await handle('chat', new Request('https://nutrious.vercel.app/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Consulte o código 7891234567890' }] }) }))
+    assert.equal(response.status, 200)
+    assert.match(system, /Iogurte teste/)
+    assert.match(system, /"added-sugars_100g":null/)
+  } finally { globalThis.fetch = originalFetch; process.env = previous }
+})

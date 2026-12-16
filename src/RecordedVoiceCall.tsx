@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { askAssistant, transcribeAudio } from './api'
-import type { Profile } from './data'
+import { askAssistantDetailed, transcribeAudio } from './api'
+import type { AppData, Offer, Profile } from './data'
 import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
@@ -37,10 +37,11 @@ async function containsVoice(blob: Blob): Promise<boolean> {
   }
 }
 
-export default function RecordedVoiceCall({ profile, audio, onClose }: { profile: Profile; audio: CallAudio; onClose: () => void }) {
+export default function RecordedVoiceCall({ profile, data, audio, onClose }: { profile: Profile; data: AppData; audio: CallAudio; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
+  const [offers, setOffers] = useState<Offer[]>([])
   const [micConnected, setMicConnected] = useState(false)
   const [micMuted, setMicMuted] = useState(false)
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
@@ -222,8 +223,10 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       window.speechSynthesis.cancel()
       setPhase('thinking')
       history.push({ role: 'user', content: productQuestion(product, barcode) })
-      askAssistant(history.slice(-8), profile).then(answer => {
+      askAssistantDetailed(history.slice(-8), data).then(reply => {
         if (!active) return
+        const answer = reply.answer
+        setOffers(reply.offers || [])
         productPending = false
         history.push({ role: 'assistant', content: answer })
         lastAnswer = answer
@@ -246,8 +249,10 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         if (!active) return
         if (!transcript) { void resumeListening(); return }
         history.push({ role: 'user', content: transcript })
-        const answer = await askAssistant(history.slice(-8), profile)
+        const reply = await askAssistantDetailed(history.slice(-8), data)
         if (!active) return
+        const answer = reply.answer
+        setOffers(reply.offers || [])
         history.push({ role: 'assistant', content: answer })
         lastAnswer = answer
         setHasAnswer(true)
@@ -337,7 +342,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       utterance = null
       window.speechSynthesis.cancel()
     }
-  }, [audio, profile])
+  }, [audio, profile, data])
 
   const label = {
     connecting: 'Preparando a conversa...', listening: 'Pode falar, estou ouvindo',
@@ -345,7 +350,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     speaking: 'Mila está falando', error: 'Chamada pausada'
   }[phase]
 
-  return <CallScreen phase={phase} label={micMuted ? 'Microfone desligado' : label} error={error} micOn={micConnected && !micMuted} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
+  return <CallScreen phase={phase} label={micMuted ? 'Microfone desligado' : label} error={error} micOn={micConnected && !micMuted} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} offers={offers} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
     voiceUriRef.current = next
     setVoiceUri(next)
     try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
