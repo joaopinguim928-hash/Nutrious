@@ -94,6 +94,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       recognition.interimResults = false
       recognitionRef.current = recognition
       let startedListening = false
+      let recognitionFailed = false
       setPhase('connecting')
       setError('')
       recognition.onstart = () => {
@@ -125,6 +126,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       recognition.onerror = event => {
         if (recognitionRef.current !== recognition || !activeRef.current) return
         if (event.error === 'aborted') return
+        recognitionFailed = true
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           pause('Permita o uso do microfone nas configurações do navegador e toque para tentar de novo.')
         } else if (event.error === 'no-speech') {
@@ -136,11 +138,7 @@ export default function VoiceCall({ profile, onClose }: { profile: Profile; onCl
       recognition.onend = () => {
         if (recognitionRef.current !== recognition || !activeRef.current || processingRef.current) return
         recognitionRef.current = null
-        setPhase(current => {
-          if (current === 'error') return current
-          setError('O microfone parou de ouvir. Toque nele para continuar.')
-          return 'error'
-        })
+        if (!recognitionFailed) pause('O microfone parou de ouvir. Toque nele para continuar.')
       }
       try {
         recognition.start()
