@@ -61,6 +61,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     let analyser: AnalyserNode | null = null
     let source: MediaStreamAudioSourceNode | null = null
     let silentOutput: GainNode | null = null
+    let startCapture = (_now: number) => {}
     const history: VoiceMessage[] = []
     const context = audio.context
 
@@ -74,9 +75,8 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     const resumeListening = async () => {
       if (!active) return
       try {
-        if (context.state !== 'running') await context.resume()
-        if (!active) return
-        if (!stream?.getAudioTracks().some(track => track.readyState === 'live')) {
+        if (context.state !== 'running') void context.resume().catch(() => {})
+        if (!stream?.getAudioTracks().some(track => track.readyState === 'live' && !track.muted)) {
           const replacement = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
           if (!active) { replacement.getTracks().forEach(track => track.stop()); return }
           source?.disconnect()
@@ -91,6 +91,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         setMicConnected(true)
         setPhase(micMutedRef.current ? 'connecting' : 'listening')
         setError('')
+        if (!busy && !recorder) startCapture(performance.now())
       } catch {
         pause('O Safari interrompeu o microfone. Encerre e inicie outra chamada.')
       }
@@ -261,9 +262,10 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         current.onerror = () => { recordingError = true; pause('O microfone parou de gravar. Encerre e inicie outra chamada.') }
         recorder = current
         recordingSince = now
-        lastSpeech = now
+        lastSpeech = 0
         try { current.start() } catch { recorder = null; pause('O microfone não iniciou a gravação. Encerre e inicie outra chamada.') }
       }
+      startCapture = startRecording
       const tick = () => {
         if (!active) return
         analyser!.getByteTimeDomainData(samples)
@@ -272,25 +274,21 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         const level = Math.sqrt(sum / samples.length)
         const now = performance.now()
         if (listening && !busy && !micMutedRef.current && !scannerOpenRef.current) {
-          if (!recorder) noiseFloor = noiseFloor * 0.98 + Math.min(level, 0.02) * 0.02
+          if (!recorder) startRecording(now)
           const speaking = level > Math.max(0.018, noiseFloor * 3)
-          if (speaking) {
-            if (!recorder) startRecording(now)
-            lastSpeech = now
-          }
-          if (recorder && ((now - lastSpeech > 1000 && now - recordingSince > 650) || now - recordingSince > 12000)) {
+          if (speaking) lastSpeech = now
+          else noiseFloor = noiseFloor * 0.98 + Math.min(level, 0.02) * 0.02
+          if (recorder?.state === 'recording' && ((lastSpeech > 0 && now - lastSpeech > 1000 && now - recordingSince > 650) || (now - recordingSince > 7000 && (lastSpeech === 0 || now - lastSpeech > 500)) || now - recordingSince > 12000)) {
             busy = true
-            setPhase('thinking')
+            if (lastSpeech > 0) setPhase('thinking')
             recorder.stop()
           }
         }
         animation = requestAnimationFrame(tick)
       }
-      void context.resume().then(() => {
-        if (!active) return
-        void resumeListening()
-        animation = requestAnimationFrame(tick)
-      }).catch(() => pause('Não foi possível ativar o microfone. Encerre e inicie outra chamada.'))
+      void context.resume().catch(() => {})
+      void resumeListening()
+      animation = requestAnimationFrame(tick)
     }).catch(() => pause('Permita o uso do microfone no Safari e inicie outra chamada.'))
 
     return () => {

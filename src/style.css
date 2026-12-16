@@ -95,3 +95,9 @@ select{font:inherit}.scan-quantity{display:grid;gap:6px;font-size:12px;font-weig
 .voice-scan-error{padding:8px;border-radius:9px;background:#fff0e9;color:#a14137}
 @media(max-width:560px){.voice-backdrop{padding:0}.voice-call{width:100%;height:100dvh;border-radius:0;padding:calc(16px + env(safe-area-inset-top)) 26px calc(18px + env(safe-area-inset-bottom))}.voice-call .voice-avatar{width:clamp(165px,30dvh,270px);height:clamp(165px,30dvh,270px)}}
 @media(max-height:650px){.voice-call{padding-top:12px;padding-bottom:12px}.voice-call .voice-avatar{width:150px;height:150px}.voice-call h2{font-size:43px}.voice-call-bottom{gap:6px}.voice-square{width:82px;height:82px}.voice-hangup{width:68px;height:68px}}
+.voice-backdrop{display:block;padding:0;background:#b9ec7e}
+.voice-call{width:100%;max-width:none;height:100dvh;min-height:100dvh;border-radius:0;box-shadow:none;padding:calc(18px + env(safe-area-inset-top)) 26px calc(18px + env(safe-area-inset-bottom))}
+.voice-call-header,.voice-identity,.voice-call-bottom{width:min(100%,520px);margin-left:auto;margin-right:auto}
+.voice-call .voice-avatar{width:clamp(165px,32dvh,340px);height:clamp(165px,32dvh,340px)}
+.voice-scanner>*{width:min(100%,520px)}
+@media(max-height:650px){.voice-call .voice-avatar{width:150px;height:150px}}
