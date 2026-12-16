@@ -141,6 +141,41 @@ test('Mila consulta ofertas reais e usa despensa e cardápio na resposta', async
   } finally { globalThis.fetch = originalFetch; process.env = previous }
 })
 
+test('Mila pesquisa ingredientes do cardápio em vez de buscar a frase do usuário', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.CLOUDFLARE_ACOUNT_ID = 'account'
+  process.env.CLOUDFLARE_API_TOKEN = 'test-token'
+  process.env.TAVILY_API_KEY = 'tavily-token'
+  const queries = []
+  globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
+    if (String(url) === 'https://api.tavily.com/search') {
+      queries.push(JSON.parse(options.body).query)
+      return Response.json({ results: [] })
+    }
+    return Response.json({ success: true, result: { response: 'Não encontrei ofertas verificáveis.' } })
+  }
+  try {
+    const context = {
+      pantry: [],
+      plan: [{ date: '2026-12-16', meals: [{ title: 'Bowl', slot: 'Almoço', ingredients: [{ name: 'Banana', grams: 100 }, { name: 'Aveia', grams: 40 }] }, { title: 'Vitamina', slot: 'Lanche', ingredients: [{ name: 'banana', grams: 80 }] }] }],
+      needs: [{ name: 'Aveia', grams: 40 }]
+    }
+    const request = (content) => new Request('https://nutrious.vercel.app/api/chat', { method: 'POST', headers: { Authorization: 'Bearer test' }, body: JSON.stringify({ profile: { city: 'Campinas' }, context, messages: [{ role: 'user', content }] }) })
+    assert.equal((await handle('chat', request('Pesquise os preços dos produtos do meu cardápio'))).status, 200)
+    assert.equal(queries.length, 2)
+    assert.match(queries[0], /^Banana comprar/)
+    assert.match(queries[1], /^Aveia comprar/)
+    queries.length = 0
+    assert.equal((await handle('chat', request('Pesquise os preços do que falta comprar para o meu cardápio'))).status, 200)
+    assert.equal(queries.length, 1)
+    assert.match(queries[0], /^Aveia comprar/)
+  } finally { globalThis.fetch = originalFetch; process.env = previous }
+})
+
 test('Mila consulta produto pelo código de barras e distingue dados ausentes', async () => {
   const previous = { ...process.env }
   const originalFetch = globalThis.fetch

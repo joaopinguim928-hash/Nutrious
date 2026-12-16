@@ -125,7 +125,7 @@ async function handlePlan(body: Record<string, unknown>, env: Env) {
   }
 }
 type AssistantItem = { name: string; grams: number; barcode?: string; nutrition?: Record<string, number> }
-type AssistantContext = { pantry: AssistantItem[]; plan: unknown[]; needs: AssistantItem[] }
+type AssistantContext = { pantry: AssistantItem[]; plan: { date: string; meals: { title: string; slot: string; ingredients: AssistantItem[]; steps: string[] }[] }[]; needs: AssistantItem[] }
 function assistantContext(value: unknown): AssistantContext {
   const input = value && typeof value === 'object' ? value as Record<string, unknown> : {}
   const items = (value: unknown, limit: number): AssistantItem[] => Array.isArray(value) ? value.slice(0, limit).flatMap(item => {
@@ -147,14 +147,24 @@ function assistantContext(value: unknown): AssistantContext {
   return { pantry, plan, needs: items(input.needs, 50) }
 }
 function normalizeQuestion(value: string) { return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() }
+function uniqueNames(names: string[]) {
+  const seen = new Set<string>()
+  return names.filter(name => {
+    const key = normalizeQuestion(name.trim())
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 function searchItems(question: string, context: AssistantContext) {
   const plain = normalizeQuestion(question)
-  if (/(o que falta|preciso comprar|lista de compras|para o cardapio|do cardapio|da semana)/.test(plain)) return context.needs.slice(0, 8).map(item => item.name)
-  if (/despensa/.test(plain)) return context.pantry.slice(0, 8).map(item => item.name)
+  if (/(o que falta|faltam?|preciso comprar|lista de compras|pendentes?|para completar (?:o |meu )?cardapio)/.test(plain)) return uniqueNames(context.needs.map(item => item.name))
+  if (/(cardapio|plano alimentar|refeicoes da semana)/.test(plain)) return uniqueNames(context.plan.flatMap(day => day.meals.flatMap(meal => meal.ingredients.map(item => item.name))))
+  if (/despensa/.test(plain)) return uniqueNames(context.pantry.map(item => item.name))
   const tail = question.replace(/^.*?(?:pre[çc]os?\s+(?:de|do|da|dos|das)\s+|ofertas?\s+(?:de|do|da|dos|das|para)\s+|quanto\s+(?:custa|custam|est[aá]|t[aá])\s+|pesquis[ae]\s+(?:o\s+)?(?:pre[çc]o\s+(?:de|do|da)\s+)?)/i, '')
     .replace(/\s+(?:na|no|em|para)\s+(?:minha|meu|sua|cidade|regi[aã]o|cep)\b.*$/i, '')
     .replace(/[?.!]+$/g, '').trim()
-  return tail.split(/\s*(?:,|;|\s+e\s+)\s*/i).map(item => item.replace(/^(?:o|a|os|as|um|uma)\s+/i, '').trim().slice(0, 60)).filter(Boolean).slice(0, 8)
+  return uniqueNames(tail.split(/\s*(?:,|;|\s+e\s+)\s*/i).map(item => item.replace(/^(?:o|a|os|as|um|uma)\s+/i, '').trim().slice(0, 60)).filter(Boolean)).slice(0, 8)
 }
 async function lookupProduct(question: string) {
   const barcode = question.match(/\b\d{8,14}\b/)?.[0]
@@ -185,14 +195,17 @@ async function handleChat(body: Record<string, unknown>, env: Env) {
   let offers: { item: string; title: string; store: string; price: number; url: string; checkedAt: string }[] = []
   let research = ''
   if (!/^\s*escaneei o produto/i.test(question) && /(preco|oferta|quanto (?:custa|custam|esta|ta)|mais barato|pesquis\w*.*(?:compr|mercad))/.test(plain)) {
-    const items = searchItems(question, context)
-    if (!items.length) research = 'Pesquisa de preços: não há itens pendentes para consultar. Não invente ofertas.'
+    const allItems = searchItems(question, context)
+    const items = allItems.slice(0, 24)
+    if (!items.length) research = /cardapio|plano alimentar|refeicoes da semana/.test(plain) ? 'Pesquisa de preços: o cardápio não contém ingredientes disponíveis para consultar. Peça para criar ou atualizar o cardápio; não pesquise a expressão usada pelo usuário nem invente ofertas.' : 'Pesquisa de preços: não há itens disponíveis para consultar. Não invente ofertas.'
     else if (!String(p.city || '').trim()) research = 'Pesquisa de preços: cidade ausente no perfil. Peça para o usuário informar a cidade nas configurações.'
     else {
       try {
-        offers = (await handleOffers({ items, city: p.city, cep: p.cep }, env)).offers
+        for (let start = 0; start < items.length; start += 8) {
+          offers.push(...(await handleOffers({ items: items.slice(start, start + 8), city: p.city, cep: p.cep }, env)).offers)
+        }
         const missing = items.filter(item => !offers.some(offer => offer.item === item))
-        research = `Ofertas verificáveis consultadas agora em ${String(p.city).slice(0, 80)}: ${JSON.stringify(offers)}. Itens sem oferta verificável: ${JSON.stringify(missing)}. Mencione preços e lojas somente das ofertas presentes; os links e a data aparecem na interface.`
+        research = `Ingredientes ou produtos consultados: ${JSON.stringify(items)}. Ofertas verificáveis consultadas agora em ${String(p.city).slice(0, 80)}: ${JSON.stringify(offers)}. Itens sem oferta verificável: ${JSON.stringify(missing)}.${allItems.length > items.length ? ` Há mais ${allItems.length - items.length} itens no cardápio; explique que esta consulta cobriu os primeiros ${items.length}.` : ''} Mencione preços e lojas somente das ofertas presentes; os links e a data aparecem na interface.`
       } catch (cause) {
         research = `Pesquisa de preços indisponível: ${cause instanceof Error ? cause.message : 'erro na consulta'}. Informe que não conseguiu consultar preços agora; não invente valores.`
       }
