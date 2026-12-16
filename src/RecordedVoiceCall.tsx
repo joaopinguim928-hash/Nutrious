@@ -78,6 +78,8 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
     let lastAnswer = ''
     let lastSpeech = 0
     let recordingSince = 0
+    let nextCaptureAttempt = 0
+    let captureFailures = 0
     let noiseFloor = 0.005
     let analyser: AnalyserNode | null = null
     let source: MediaStreamAudioSourceNode | null = null
@@ -270,7 +272,7 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
       const samples = new Uint8Array(analyser.fftSize)
       const mimeType = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(type => MediaRecorder.isTypeSupported(type))
       const startRecording = (now: number) => {
-        if (recorder) return
+        if (recorder || now < nextCaptureAttempt) return
         const current = new MediaRecorder(stream!, mimeType ? { mimeType } : undefined)
         const chunks: BlobPart[] = []
         let recordingError = false
@@ -286,7 +288,12 @@ export default function RecordedVoiceCall({ profile, audio, onClose }: { profile
         recorder = current
         recordingSince = now
         lastSpeech = 0
-        try { current.start() } catch { recorder = null; pause('O microfone não iniciou a gravação. Encerre e inicie outra chamada.') }
+        try { current.start(); captureFailures = 0 } catch {
+          recorder = null
+          captureFailures++
+          nextCaptureAttempt = now + Math.min(500 * captureFailures, 2500)
+          if (captureFailures >= 6) pause('O Safari não conseguiu manter o microfone ativo. Encerre e inicie outra chamada.')
+        }
       }
       startCapture = startRecording
       const tick = () => {
