@@ -5,7 +5,7 @@ export type DayPlan = { date: string; meals: Meal[] }
 export type Profile = { name: string; city: string; cep: string; people: number; calories: number; protein: number; carbs: number; fat: number; allergies: string; preferences: string; goal: string }
 export type PantryItem = { id: string; name: string; grams: number; emoji: string; ingredient?: string; barcode?: string; nutrition?: Partial<Macros> & { sugar?: number; addedSugar?: number }; source?: string }
 export type Offer = { item: string; title: string; store: string; price: number; url: string; checkedAt: string }
-export type AppData = { profile: Profile; plan: DayPlan[]; pantry: PantryItem[]; checked: string[] }
+export type AppData = { profile: Profile; plan: DayPlan[]; pantry: PantryItem[]; checked: string[]; profileCompleted?: boolean }
 
 export const foods: Record<string, Macros> = {
   'Aveia': { kcal: 389, protein: 16.9, carbs: 66.3, fat: 6.9 },
@@ -57,6 +57,10 @@ export const initialData: AppData = {
     { id: 'p3', name: 'Arroz integral', grams: 900, emoji: '🍚' },
     { id: 'p4', name: 'Ovo', grams: 400, emoji: '🥚' }
   ], checked: []
+}
+
+export function emptyData(name = 'Você'): AppData {
+  return { profile: { ...initialData.profile, name, city: '', cep: '' }, plan: [], pantry: [], checked: [], profileCompleted: false }
 }
 
 export function mealMacros(meal: Meal): { macros: Macros; complete: boolean } {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { shoppingNeeds, makeDemoPlan, initialData } from '../src/data.ts'
+import { shoppingNeeds, makeDemoPlan, initialData, emptyData } from '../src/data.ts'
 import { handle } from '../server/handlers.ts'
 import appwriteProxy from '../api/appwrite.ts'
 
@@ -25,6 +25,16 @@ test('despensa desconta nomes normalizados e produto associado ao ingrediente', 
   const withPantry = shoppingNeeds(data)
   assert.equal(withPantry.find(item => item.name === 'Banana').grams, without.find(item => item.name === 'Banana').grams - 100)
   assert.equal(withPantry.find(item => item.name === 'Aveia').grams, without.find(item => item.name === 'Aveia').grams - 200)
+})
+
+test('conta nova começa sem dados de demonstração e exige perfil inicial', () => {
+  const data = emptyData('João')
+  assert.equal(data.profile.name, 'João')
+  assert.equal(data.profile.city, '')
+  assert.equal(data.profileCompleted, false)
+  assert.deepEqual(data.plan, [])
+  assert.deepEqual(data.pantry, [])
+  assert.deepEqual(shoppingNeeds(data), [])
 })
 
 test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompatíveis', async () => {
