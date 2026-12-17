@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Droplets, Flame, Leaf, MapPin, Sprout, Wheat } from 'lucide-react'
 import type { Profile } from './data'
 
@@ -35,6 +35,7 @@ export default function ProfileWizard({ profile, save, submitLabel }: { profile:
   const [step, setStep] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const config = steps[step]
   const setText = (key: keyof Profile, value: string) => setDraft(current => ({ ...current, [key]: value }))
   const setNumber = (key: GoalKey | 'people', value: number) => setDraft(current => ({ ...current, [key]: value }))
@@ -45,7 +46,43 @@ export default function ProfileWizard({ profile, save, submitLabel }: { profile:
     for (const item of steps) if (item.field && (!Number.isFinite(draft[item.field]) || draft[item.field] < (item.min || 0) || draft[item.field] > (item.max || 0))) return `Revise a meta de ${item.label.toLowerCase()}.`
     return ''
   }
-  const next = () => { const problem = validate(); if (problem) { setError(problem); if (step !== 0 && /primeira aba|CEP|pessoas/.test(problem)) setStep(0); return } setError(''); setStep(index => Math.min(steps.length - 1, index + 1)) }
+  useEffect(() => () => { if (advanceTimer.current) clearTimeout(advanceTimer.current) }, [step])
+  const next = () => { if (advanceTimer.current) clearTimeout(advanceTimer.current); const problem = validate(); if (problem) { setError(problem); if (step !== 0 && /primeira aba|CEP|pessoas/.test(problem)) setStep(0); return } setError(''); setStep(index => Math.min(steps.length - 1, index + 1)) }
+  const scheduleNext = () => { if (step >= steps.length - 1) return; if (advanceTimer.current) clearTimeout(advanceTimer.current); advanceTimer.current = setTimeout(() => next(), 650) }
+  const locationBlur = (event: React.FocusEvent<HTMLInputElement>) => { if (event.relatedTarget instanceof HTMLElement && event.relatedTarget.closest('.wizard-input-grid')) return; if (draft.name.trim() && draft.city.trim()) scheduleNext() }
   const submit = async () => { const problem = validate(); if (problem) { setError(problem); return } setSaving(true); setError(''); try { await save({ ...draft, name: draft.name.trim(), city: draft.city.trim() }) } catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível salvar seu perfil.') } finally { setSaving(false) } }
-  return <div className="profile-wizard"><nav className="wizard-tabs" aria-label="Etapas do perfil">{steps.map((item, index) => <button key={item.label} type="button" className={step === index ? 'active' : ''} onClick={() => { setStep(index); setError('') }} aria-current={step === index ? 'step' : undefined} aria-label={item.label}><item.icon size={21}/><span>{item.label}</span></button>)}</nav><div className="wizard-content"><GoalArt step={step} value={config.field ? draft[config.field] : 0}/><div className="wizard-fields"><span className="eyebrow">ETAPA {step + 1} DE {steps.length}</span><h2>{config.title}</h2><p>{config.description}</p>{step === 0 && <div className="wizard-input-grid"><label>Seu nome<input value={draft.name} onChange={event => setText('name', event.target.value)} autoComplete="name"/></label><label>Cidade<input value={draft.city} onChange={event => setText('city', event.target.value)} placeholder="Ex.: Campinas" autoComplete="address-level2"/></label><label>CEP<input value={draft.cep} onChange={event => setText('cep', event.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="00000000" inputMode="numeric" autoComplete="postal-code"/></label><label>Pessoas no plano<input type="number" min="1" max="12" value={draft.people} onChange={event => setNumber('people', Number(event.target.value))}/></label></div>}{config.field && <div className="wizard-goal-input"><label htmlFor={`goal-${config.field}`}>Meta diária</label><div className="wizard-goal-value"><input id={`goal-${config.field}`} type="number" min={config.min} max={config.max} value={draft[config.field]} onChange={event => setNumber(config.field!, Number(event.target.value))}/><strong>{config.unit}</strong></div><input type="range" min={config.min} max={config.max} step={config.field === 'calories' ? 50 : 5} value={Math.max(config.min || 0, Math.min(config.max || 0, draft[config.field]))} onChange={event => setNumber(config.field!, Number(event.target.value))} style={{ '--range-progress': `${(draft[config.field] - (config.min || 0)) / ((config.max || 1) - (config.min || 0)) * 100}%`, '--goal-color': config.color } as React.CSSProperties} aria-label={`Ajustar ${config.label.toLowerCase()}`}/><div className="wizard-range-labels"><span>{config.min} {config.unit}</span><span>{config.max} {config.unit}</span></div><small>Este valor orienta o cardápio. Ajuste conforme sua orientação nutricional, se tiver uma.</small></div>}{step === 5 && <div className="wizard-preferences"><label>Seu objetivo<input value={draft.goal} onChange={event => setText('goal', event.target.value)} placeholder="Ex.: comer melhor"/></label><label>Alergias e restrições<input value={draft.allergies} onChange={event => setText('allergies', event.target.value)} placeholder="Ex.: lactose, amendoim"/></label><label>Preferências alimentares<input value={draft.preferences} onChange={event => setText('preferences', event.target.value)} placeholder="Ex.: refeições rápidas, vegetariano"/></label></div>}{error && <p className="wizard-error" role="alert">{error}</p>}<div className="wizard-actions">{step > 0 && <button type="button" className="button outlined" onClick={() => { setStep(index => index - 1); setError('') }}><ArrowLeft size={17}/> Voltar</button>}{step < steps.length - 1 ? <button type="button" className="button primary" onClick={next}>Continuar <ArrowRight size={17}/></button> : <button type="button" className="button primary" disabled={saving} onClick={submit}>{saving ? 'Salvando...' : submitLabel} <Check size={17}/></button>}</div></div></div></div>
+  return <div className="profile-wizard">
+    <div className="wizard-content">
+      <section className="wizard-fields" aria-live="polite">
+        <div className="wizard-progress"><span>ETAPA {step + 1} DE {steps.length}</span><div role="progressbar" aria-label="Progresso do perfil" aria-valuenow={step + 1} aria-valuemin={1} aria-valuemax={steps.length}><span style={{ width: `${(step + 1) / steps.length * 100}%` }}/></div></div>
+        <span className="wizard-step-icon"><config.icon size={24}/></span>
+        <h2>{config.title}</h2>
+        <p>{config.description}</p>
+        {step === 0 && <div className="wizard-input-grid">
+          <label>Seu nome<input value={draft.name} onChange={event => setText('name', event.target.value)} onBlur={locationBlur} autoComplete="name"/></label>
+          <label>Cidade<input value={draft.city} onChange={event => setText('city', event.target.value)} onBlur={locationBlur} placeholder="Ex.: Campinas" autoComplete="address-level2"/></label>
+          <label>CEP <small>(opcional)</small><input value={draft.cep} onChange={event => setText('cep', event.target.value.replace(/\D/g, '').slice(0, 8))} onBlur={locationBlur} placeholder="00000000" inputMode="numeric" autoComplete="postal-code"/></label>
+          <label>Pessoas no plano<input type="number" min="1" max="12" value={draft.people} onChange={event => setNumber('people', Number(event.target.value))} onBlur={locationBlur} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); scheduleNext() } }}/></label>
+        </div>}
+        {config.field && <div className="wizard-goal-input">
+          <label htmlFor={`goal-${config.field}`}>Meta diária</label>
+          <div className="wizard-goal-value"><input id={`goal-${config.field}`} type="number" min={config.min} max={config.max} value={draft[config.field]} onChange={event => setNumber(config.field!, Number(event.target.value))} onBlur={scheduleNext} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); scheduleNext() } }}/><strong>{config.unit}</strong></div>
+          <input type="range" min={config.min} max={config.max} step={config.field === 'calories' ? 50 : 5} value={Math.max(config.min || 0, Math.min(config.max || 0, draft[config.field]))} onChange={event => setNumber(config.field!, Number(event.target.value))} onPointerUp={scheduleNext} onTouchEnd={scheduleNext} onKeyUp={event => { if (event.key.startsWith('Arrow')) scheduleNext() }} style={{ '--range-progress': `${(draft[config.field] - (config.min || 0)) / ((config.max || 1) - (config.min || 0)) * 100}%`, '--goal-color': config.color } as React.CSSProperties} aria-label={`Ajustar ${config.label.toLowerCase()}`}/>
+          <div className="wizard-range-labels"><span>{config.min} {config.unit}</span><span>{config.max} {config.unit}</span></div>
+          <small>O desenho muda com sua escolha. A próxima pergunta aparece após o ajuste.</small>
+        </div>}
+        {step === 5 && <div className="wizard-preferences">
+          <label>Seu objetivo<input value={draft.goal} onChange={event => setText('goal', event.target.value)} placeholder="Ex.: comer melhor"/></label>
+          <label>Alergias e restrições <small>(opcional)</small><input value={draft.allergies} onChange={event => setText('allergies', event.target.value)} placeholder="Ex.: lactose, amendoim"/></label>
+          <label>Preferências alimentares <small>(opcional)</small><input value={draft.preferences} onChange={event => setText('preferences', event.target.value)} placeholder="Ex.: refeições rápidas, vegetariano"/></label>
+        </div>}
+        {error && <p className="wizard-error" role="alert">{error}</p>}
+        <div className="wizard-actions">
+          {step > 0 && <button type="button" className="button outlined" onClick={() => { setStep(index => index - 1); setError('') }}><ArrowLeft size={17}/> Voltar</button>}
+          {step < steps.length - 1 ? <button type="button" className="button primary" onClick={next}>Continuar <ArrowRight size={17}/></button> : <button type="button" className="button primary" disabled={saving} onClick={submit}>{saving ? 'Salvando...' : submitLabel} <Check size={17}/></button>}
+        </div>
+      </section>
+      <GoalArt step={step} value={config.field ? draft[config.field] : 0}/>
+    </div>
+  </div>
 }

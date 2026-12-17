@@ -204,11 +204,11 @@ function ChatScreen({ messages, setMessages, data, demo }: { messages: ChatMessa
 }
 
 function ProfileSetup({ profile, save }: { profile: Profile; save: (profile: Profile) => Promise<void> }) {
-  return <main className="setup-shell"><div className="setup-card"><span className="eyebrow">PRIMEIRO ACESSO</span><h1>Vamos preparar seu perfil</h1><p>Informe sua cidade e suas metas para criar cardápios e pesquisar preços da sua região. Você poderá alterar tudo em Configurações.</p><ProfileWizard profile={profile} save={save} submitLabel="Começar"/></div></main>
+  return <main className="setup-shell"><div className="setup-card"><ProfileWizard profile={profile} save={save} submitLabel="Começar"/></div></main>
 }
 
 function SettingsScreen({ profile, save, signOut }: { profile: Profile; save: (profile: Profile) => void; signOut?: () => void }) {
-  return <><div className="page-header"><div><span className="eyebrow">DO SEU JEITO</span><h1>Configurações</h1><p>Atualize sua localização, metas e preferências quando quiser.</p></div></div><section className="card settings-card"><ProfileWizard profile={profile} save={save} submitLabel="Salvar alterações"/>{signOut && <button className="text-button signout" onClick={signOut}>Sair da conta</button>}</section></>
+  return <section className="settings-card"><ProfileWizard profile={profile} save={save} submitLabel="Salvar alterações"/>{signOut && <button className="text-button signout" onClick={signOut}>Sair da conta</button>}</section>
 }
 
 function AddModal({ close, add }: { close: () => void; add: (i: PantryItem) => void }) {
