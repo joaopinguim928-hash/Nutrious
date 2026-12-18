@@ -312,3 +312,38 @@ export async function handle(route: 'plan' | 'chat' | 'offers' | 'transcribe', r
     return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500)
   }
 }
+
+export async function handleMealImage(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405)
+  const env = process.env
+  try {
+    if (!await authenticated(req, env)) return json({ error: 'Entre na sua conta para gerar fotos.' }, 401)
+    if (Number(req.headers.get('content-length') || 0) > 4000) return json({ error: 'Prato muito grande.' }, 413)
+    const body = await req.json() as { title?: unknown; ingredients?: unknown }
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 100) : ''
+    const list = Array.isArray(body.ingredients) ? body.ingredients : []
+    const names = list.filter((item): item is { name: string; grams: number } => item && typeof item.name === 'string' && typeof item.grams === 'number' && Number.isFinite(item.grams) && item.grams > 0).slice(0, 12)
+    if (!title || !names.length) return json({ error: 'Informe o nome e os ingredientes do prato.' }, 400)
+    const account = env.CLOUDFLARE_ACCOUNT_ID || env.CLOUDFLARE_ACOUNT_ID
+    if (!account || !env.CLOUDFLARE_API_TOKEN) return json({ error: 'Configure a Cloudflare Workers AI na Vercel.' }, 503)
+    const prompt = `Photorealistic professional food photography, overhead view of one prepared meal called "${title}". Show these ingredients in realistic proportions: ${names.map(item => `${item.name.slice(0, 60)} (${Math.round(item.grams)} grams)`).join(', ')}. Serve on a simple ceramic plate or bowl, appetizing natural daylight, authentic textures, elegant neutral tabletop, no people, no hands, no text, no lettering, no logos, square composition.`
+    const modelId = env.CLOUDFLARE_IMAGE_MODEL || '@cf/black-forest-labs/flux-1-schnell'
+    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${modelId}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, num_steps: 4 })
+    })
+    const contentType = response.headers.get('content-type') || ''
+    if (response.ok && contentType.startsWith('image/')) return new Response(response.body, { headers: { 'Content-Type': contentType, 'Cache-Control': 'private, max-age=86400' } })
+    const result = await response.json().catch(() => ({})) as { success?: boolean; result?: { image?: string }; errors?: { message?: string }[] }
+    if (!response.ok || result.success === false || !result.result?.image) throw new Error(result.errors?.[0]?.message || `Não foi possível gerar a foto (${response.status}).`)
+    const base64 = result.result.image.replace(/^data:image\/[^;]+;base64,/, '')
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length > 14_000_000) throw new Error('A foto recebida é inválida.')
+    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0))
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8
+    return new Response(bytes, { headers: { 'Content-Type': isJpeg ? 'image/jpeg' : 'image/png', 'Cache-Control': 'private, max-age=86400' } })
+  } catch (error) {
+    console.error('API meal-image:', error instanceof Error ? error.message : 'Erro inesperado.')
+    return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500)
+  }
+}

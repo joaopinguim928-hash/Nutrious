@@ -5,7 +5,7 @@ export type DayPlan = { date: string; meals: Meal[] }
 export type Profile = { name: string; city: string; cep: string; people: number; calories: number; protein: number; carbs: number; fat: number; allergies: string; preferences: string; goal: string }
 export type PantryItem = { id: string; name: string; grams: number; emoji: string; ingredient?: string; barcode?: string; nutrition?: Partial<Macros> & { sugar?: number; addedSugar?: number }; source?: string }
 export type Offer = { item: string; title: string; store: string; price: number; url: string; checkedAt: string }
-export type AppData = { profile: Profile; plan: DayPlan[]; pantry: PantryItem[]; checked: string[]; profileCompleted?: boolean }
+export type AppData = { profile: Profile; plan: DayPlan[]; pantry: PantryItem[]; checked: string[]; profileCompleted?: boolean; favorites?: string[] }
 
 export const foods: Record<string, Macros> = {
   'Aveia': { kcal: 389, protein: 16.9, carbs: 66.3, fat: 6.9 },
