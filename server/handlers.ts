@@ -331,7 +331,7 @@ export async function handleMealImage(req: Request): Promise<Response> {
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${modelId}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, num_steps: 4 })
+      body: JSON.stringify({ prompt })
     })
     const contentType = response.headers.get('content-type') || ''
     if (response.ok && contentType.startsWith('image/')) return new Response(response.body, { headers: { 'Content-Type': contentType, 'Cache-Control': 'private, max-age=86400' } })

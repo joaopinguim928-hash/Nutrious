@@ -41,7 +41,7 @@ export default function DishScreen({ meal, close, save, favorite, toggleFavorite
         <label>Preparo (uma etapa por linha)<textarea rows={5} value={draft.steps.join('\n')} onChange={e => setDraft({ ...draft, steps: e.target.value.split('\n') })}/></label>
         <button className="button primary full">Salvar prato</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancelar</button>
       </form> : <>
-        <div className="dish-flower" aria-label="Proporção dos ingredientes por peso">
+        <div className={`dish-flower dish-flower-count-${petals.length}`} aria-label="Proporção dos ingredientes por peso">
           {petals.map((item, index) => <div className={`dish-petal dish-petal-${index}`} key={`${item.name}-${index}`}><strong>{total ? number.format(item.grams / total * 100) : 0}%</strong><span>{item.name}</span></div>)}
           <MealPhoto meal={meal} demo={demo} className="dish-center-photo"/>
         </div>

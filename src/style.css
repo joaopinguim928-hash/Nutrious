@@ -158,3 +158,18 @@ select{font:inherit}.scan-quantity{display:grid;gap:6px;font-size:12px;font-weig
 .voice-scanner input{background:#f5faf3;color:#245c35}
 .voice-call button:focus-visible,.voice-call select:focus-visible,.voice-call input:focus-visible{outline-color:#245c35}
 @keyframes voice-pulse{50%{box-shadow:0 0 0 21px #7eae7a66,0 16px 45px #7eae7a44}}
+
+/* Composições com poucos ingredientes, como nas referências do detalhe do prato. */
+.dish-flower-count-1,.dish-flower-count-2,.dish-flower-count-3{background:#e8f3e7;border-radius:28px;margin-top:8px;margin-bottom:12px}
+.dish-flower-count-1 .dish-petal,.dish-flower-count-2 .dish-petal,.dish-flower-count-3 .dish-petal{transform:none;border-radius:50%;background:radial-gradient(ellipse at 50% 56%,#ffedbd 0%,#dafa9a 36%,#f8fff1 69%,#fff 85%);box-shadow:none}
+.dish-flower-count-1 .dish-petal>*,.dish-flower-count-2 .dish-petal>*,.dish-flower-count-3 .dish-petal>*{transform:none}
+.dish-flower-count-1 .dish-petal-0{width:78%;height:82%;top:9%;left:11%;justify-content:flex-start;padding-top:12%}
+.dish-flower-count-2 .dish-petal{width:74%;height:52%;left:13%}
+.dish-flower-count-2 .dish-petal-0{top:1%;justify-content:flex-start;padding-top:9%}
+.dish-flower-count-2 .dish-petal-1{top:auto;right:auto;bottom:1%;justify-content:flex-end;padding-bottom:9%}
+.dish-flower-count-3 .dish-petal{width:59%;height:56%}
+.dish-flower-count-3 .dish-petal-0{top:0;left:20.5%;justify-content:flex-start;padding-top:9%}
+.dish-flower-count-3 .dish-petal-1{top:auto;right:auto;bottom:1%;left:0;justify-content:flex-end;padding-bottom:9%}
+.dish-flower-count-3 .dish-petal-2{top:auto;bottom:1%;right:0;justify-content:flex-end;padding-bottom:9%}
+.dish-flower-count-1 .dish-center-photo,.dish-flower-count-2 .dish-center-photo,.dish-flower-count-3 .dish-center-photo{left:35%;top:35%;width:30%;height:30%;border-width:6px}
+@media(max-width:600px){.dish-flower-count-1,.dish-flower-count-2,.dish-flower-count-3{border-radius:0}.dish-flower-count-2 .dish-petal-0,.dish-flower-count-3 .dish-petal-0{padding-top:7%}.dish-flower-count-2 .dish-petal-1,.dish-flower-count-3 .dish-petal-1,.dish-flower-count-3 .dish-petal-2{padding-bottom:7%}}
