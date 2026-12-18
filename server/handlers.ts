@@ -45,11 +45,28 @@ async function runAI(messages: { role: string; content: string }[], max_tokens: 
 function parseAIJson(text: string) {
   const start = text.indexOf('{'), end = text.lastIndexOf('}')
   if (start < 0 || end < start) throw new Error('A IA não retornou o cardápio no formato esperado. Tente novamente.')
-  return JSON.parse(text.slice(start, end + 1))
+  const source = text.slice(start, end + 1)
+  try { return JSON.parse(source) } catch { /* Alguns modelos acrescentam uma vírgula antes de ] ou }. */ }
+  let quoted = false, escaped = false, repaired = ''
+  for (let index = 0; index < source.length; index++) {
+    const char = source[index]
+    if (quoted) {
+      repaired += char
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') quoted = false
+    } else if (char === '"') { quoted = true; repaired += char }
+    else if (char === ',') {
+      let next = index + 1
+      while (/\s/.test(source[next] || '')) next++
+      if (source[next] !== ']' && source[next] !== '}') repaired += char
+    } else repaired += char
+  }
+  try { return JSON.parse(repaired) } catch { throw new Error('A IA não retornou um cardápio válido. Tente gerar novamente.') }
 }
-function expandCompactPlan(data: unknown) {
+function expandCompactPlan(data: unknown, expectedDays = 7) {
   const days = (data as { days?: unknown[] })?.days
-  if (!Array.isArray(days) || days.length !== 7) throw new Error('A IA gerou uma semana incompleta. Tente novamente.')
+  if (!Array.isArray(days) || days.length !== expectedDays) throw new Error('A IA gerou dias incompletos. Tente novamente.')
   return { days: days.map(day => {
     if (!Array.isArray(day) || day.length !== 3) throw new Error('A IA gerou refeições incompletas. Tente novamente.')
     return { meals: day.map((entry, index) => {
@@ -67,9 +84,9 @@ function expandCompactPlan(data: unknown) {
     }) }
   }) }
 }
-function validatePlan(data: unknown, start: Date) {
+function validatePlan(data: unknown, start: Date, expectedDays = 7) {
   const plan = (data as { days?: unknown[] })?.days
-  if (!Array.isArray(plan) || plan.length !== 7) throw new Error('O cardápio veio incompleto. Tente novamente.')
+  if (!Array.isArray(plan) || plan.length !== expectedDays) throw new Error('O cardápio veio incompleto. Tente novamente.')
   return plan.map((day, index) => {
     const meals = (day as { meals?: unknown[] }).meals
     if (!Array.isArray(meals) || meals.length !== 3) throw new Error('Uma refeição veio incompleta. Tente novamente.')
@@ -107,22 +124,24 @@ async function handlePlan(body: Record<string, unknown>, env: Env) {
   const blocked = forbiddenIngredients(`${String(p.allergies || '')} ${String(p.preferences || '')}`)
   const allowed = ingredients.filter(name => !blocked.includes(name))
   if (allowed.length < 4) throw new Error('As restrições deixam poucos ingredientes disponíveis. Revise o perfil.')
-  const prompt = `Crie 7 dias de cardápio brasileiro para UMA pessoa, 3 refeições por dia na ordem café, almoço, jantar. Responda somente JSON COMPACTO: {"days":[[{"t":"Bowl de banana","i":[["Aveia",70],["Banana",100]],"p":"Misture e sirva."},{"t":"...","i":[...],"p":"..."},{"t":"...","i":[...],"p":"..."}], ...]}. days tem exatamente 7 arrays; cada array tem exatamente 3 objetos. t é título, i contém 2 a 5 pares [nome,gramas] com 1 a 600 g, p é UMA frase curta de preparo. Use somente os nomes exatos: ${allowed.join(', ')}. Varie os pratos. Meta diária aproximada: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 80)}. Restrições: ${String(p.allergies || 'nenhuma').slice(0, 120)}. Preferências: ${String(p.preferences || '').slice(0, 120)}. Sem markdown ou explicações.`
-  const finalize = (result: unknown) => {
-    const parsed = parseAIJson(textFromAI(result))
-    const plan = validatePlan(expandCompactPlan(parsed), new Date())
-    if (plan.some(day => day.meals.some(meal => meal.ingredients.some((item: { name: string }) => blocked.includes(item.name))))) {
-      throw new Error('A IA incluiu um ingrediente incompatível com suas restrições. Tente gerar novamente.')
+  const start = new Date()
+  const chunks = [{ offset: 0, count: 3 }, { offset: 3, count: 2 }, { offset: 5, count: 2 }]
+  const generateChunk = async ({ offset, count }: { offset: number; count: number }) => {
+    const prompt = `Crie os dias ${offset + 1} a ${offset + count} de um cardápio brasileiro de 7 dias para UMA pessoa. Em cada dia, crie exatamente 3 refeições na ordem café da manhã, almoço e jantar. Responda SOMENTE um objeto JSON válido com a chave "days": uma lista de exatamente ${count} listas de refeições. Cada refeição é um objeto com "t" (título curto), "i" (2 a 5 pares [nome do ingrediente, gramas inteiras de 1 a 600]) e "p" (uma frase curta de preparo). Não use vírgulas extras, comentários, markdown ou texto fora do JSON. Use somente estes nomes exatos de ingredientes: ${allowed.join(', ')}. Varie os pratos. Meta diária aproximada: ${Number(p.calories) || 2000} kcal, proteína ${Number(p.protein) || 120}g, carboidratos ${Number(p.carbs) || 240}g, gorduras ${Number(p.fat) || 65}g. Objetivo: ${String(p.goal || '').slice(0, 80)}. Restrições: ${String(p.allergies || 'nenhuma').slice(0, 120)}. Preferências: ${String(p.preferences || '').slice(0, 120)}.`
+    const chunkStart = new Date(start); chunkStart.setUTCDate(chunkStart.getUTCDate() + offset)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const result = await runAI([{ role: 'user', content: prompt }], 1800, attempt ? 0.2 : 0.3, env, attempt ? fallbackModel : model)
+        const plan = validatePlan(expandCompactPlan(parseAIJson(textFromAI(result)), count), chunkStart, count)
+        if (plan.some(day => day.meals.some(meal => meal.ingredients.some((item: { name: string }) => blocked.includes(item.name))))) throw new Error('Ingrediente incompatível com as restrições.')
+        return plan
+      } catch (error) {
+        console.warn(`Workers AI: tentativa ${attempt + 1} falhou para dias ${offset + 1}-${offset + count}`, error instanceof Error ? error.name : 'erro desconhecido')
+      }
     }
-    return { plan }
+    throw new Error('Não consegui montar um cardápio completo agora. Tente gerar novamente.')
   }
-  const messages = [{ role: 'user', content: prompt }]
-  const first = await runAI(messages, 2600, 0.35, env)
-  try { return finalize(first) }
-  catch (error) {
-    console.warn('Workers AI: tentando modelo alternativo para o cardápio', error instanceof Error ? error.name : 'erro desconhecido')
-    return finalize(await runAI(messages, 2600, 0.3, env, fallbackModel))
-  }
+  return { plan: (await Promise.all(chunks.map(generateChunk))).flat() }
 }
 type AssistantItem = { name: string; grams: number; barcode?: string; nutrition?: Record<string, number> }
 type AssistantContext = { pantry: AssistantItem[]; plan: { date: string; meals: { title: string; slot: string; ingredients: AssistantItem[]; steps: string[] }[] }[]; needs: AssistantItem[] }

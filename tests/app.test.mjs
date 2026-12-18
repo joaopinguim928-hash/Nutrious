@@ -40,8 +40,8 @@ test('conta nova começa sem dados de demonstração e exige perfil inicial', ()
 test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompatíveis', async () => {
   const previous = { ...process.env }
   const originalFetch = globalThis.fetch
-  let prompt = ''
-  let aiCalls = 0
+  const prompts = []
+  const calls = []
   process.env.APPWRITE_ENDPOINT = ''
   process.env.APPWRITE_PROJECT_ID = ''
   process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
@@ -52,21 +52,24 @@ test('API usa as variáveis Appwrite existentes e bloqueia ingredientes incompat
   globalThis.fetch = async (url, options) => {
     if (String(url).startsWith('https://appwrite.example/')) return new Response('{}')
     assert.match(String(url), /accounts\/account\/ai\/run/)
-    aiCalls++
-    prompt = JSON.parse(options.body).messages[0].content
-    if (aiCalls === 1) return Response.json({ success: true, result: { response: null } })
-    assert.match(String(url), /llama-3\.1-8b-instruct/)
-    const days = Array.from({ length: 7 }, () => Array.from({ length: 3 }, () => ({ t: 'Aveia e banana', i: [['Aveia', 70], ['Banana', 100]], p: 'Misture.' })))
-    return Response.json({ success: true, result: { response: JSON.stringify({ days }) } })
+    const prompt = JSON.parse(options.body).messages[0].content
+    prompts.push(prompt)
+    const offset = Number(prompt.match(/dias (\d+) a/)?.[1])
+    const count = Number(prompt.match(/lista de exatamente (\d+)/)?.[1])
+    calls.push(`${offset}-${count}`)
+    const days = Array.from({ length: count }, () => Array.from({ length: 3 }, () => ({ t: 'Aveia e banana', i: [['Aveia', 70], ['Banana', 100]], p: 'Misture.' })))
+    if (offset === 1 && !String(url).includes('llama-3.1-8b-instruct')) return Response.json({ success: true, result: { response: null } })
+    const valid = JSON.stringify({ days })
+    return Response.json({ success: true, result: { response: offset === 4 ? valid.replace('}],[{', '},],[{') : valid } })
   }
   try {
     const request = new Request('https://nutrious.vercel.app/api/plan', { method: 'POST', headers: { Authorization: 'Bearer test' }, body: JSON.stringify({ profile: { allergies: 'lactose e ovo', preferences: 'vegetariano' } }) })
     const response = await handle('plan', request)
     assert.equal(response.status, 200)
     assert.equal((await response.json()).plan.length, 7)
-    assert.equal(aiCalls, 2)
-    assert.doesNotMatch(prompt, /Use somente[^.]*Iogurte natural/)
-    assert.doesNotMatch(prompt, /Use somente[^.]*Frango grelhado/)
+    assert.deepEqual(calls.sort(), ['1-3', '1-3', '4-2', '6-2'])
+    assert.ok(prompts.every(prompt => !/Use somente estes nomes exatos de ingredientes:[^.]*Iogurte natural/.test(prompt)))
+    assert.ok(prompts.every(prompt => !/Use somente estes nomes exatos de ingredientes:[^.]*Frango grelhado/.test(prompt)))
   } finally {
     globalThis.fetch = originalFetch
     process.env = previous
