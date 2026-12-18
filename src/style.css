@@ -142,7 +142,8 @@ select{font:inherit}.scan-quantity{display:grid;gap:6px;font-size:12px;font-weig
 .voice-backdrop,.voice-call,.voice-scanner{background:#dff0dd}
 .voice-call{color:#245c35}
 .voice-call h2,.voice-call-header,.voice-scanner-head{color:#245c35}
-.voice-call .voice-avatar,.voice-scanner-preview{background:#7eae7a}
+.voice-call .voice-avatar{background:#9ebf9a}
+.voice-scanner-preview{background:#7eae7a}
 .voice-square,.voice-call .voice-status,.voice-call-header select,.voice-scanner-head button,.voice-call-bottom .voice-replay,.voice-call-bottom .voice-retry{background:#7eae7a}
 .voice-call-header .voice-live-dot{background:#7eae7a;box-shadow:0 0 0 5px #7eae7a3d}
 .voice-call-header select,.voice-call .voice-status,.voice-control-labels,.voice-call-bottom .voice-replay,.voice-call-bottom .voice-retry{color:#245c35}
