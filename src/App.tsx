@@ -9,6 +9,7 @@ import type { AppwriteUser, ChatMessage } from './api'
 import VoiceCall from './VoiceCall'
 import RecordedVoiceCall from './RecordedVoiceCall'
 import MealPhoto from './MealPhoto'
+import { preparePlanPhotos } from './mealImageStore'
 import DishScreen from './DishScreen'
 import ProfileWizard from './ProfileWizard'
 
@@ -96,10 +97,10 @@ export default function App() {
   function showToast(message: string) { setToast(message); window.setTimeout(() => setToast(''), 4800) }
   function update(fn: (d: AppData) => AppData) { setData(prev => fn(prev)) }
   function openRecipe(meal: Meal) { setSelectedMeal(meal); setModal('recipe') }
-  function saveMeal(meal: Meal) { update(d => ({ ...d, plan: d.plan.map(day => ({ ...day, meals: day.meals.map(existing => existing.id === meal.id ? meal : existing) })) })); setSelectedMeal(meal); showToast('Refeição atualizada!') }
+  function saveMeal(meal: Meal) { update(d => ({ ...d, plan: d.plan.map(day => ({ ...day, meals: day.meals.map(existing => existing.id === meal.id ? meal : existing) })) })); setSelectedMeal(meal); if (!demo) void preparePlanPhotos([{ date: todayKey(), meals: [meal] }]); showToast('Refeição atualizada!') }
   async function regenerate() {
     setBusy(true); setPlanError('')
-    try { const newPlan = demo ? makeDemoPlan(new Date(Date.now() + 86400000)) : await generatePlan(data.profile); update(d => ({ ...d, plan: newPlan, checked: [] })); setDayIndex(0); showToast(demo ? 'Cardápio de exemplo atualizado.' : 'Novo cardápio pronto!') }
+    try { const newPlan = demo ? makeDemoPlan(new Date(Date.now() + 86400000)) : await generatePlan(data.profile); update(d => ({ ...d, plan: newPlan, checked: [] })); setDayIndex(0); if (!demo) void preparePlanPhotos(newPlan); showToast(demo ? 'Cardápio de exemplo atualizado.' : 'Novo cardápio pronto! As fotos estão sendo preparadas.') }
     catch (e) { setPlanError((e as Error).message) } finally { setBusy(false) }
   }
   async function searchPrices() {
