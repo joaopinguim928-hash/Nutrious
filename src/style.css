@@ -139,15 +139,17 @@ select{font:inherit}.scan-quantity{display:grid;gap:6px;font-size:12px;font-weig
 .wizard-progress{margin-bottom:28px}.wizard-progress>span{display:block;margin-bottom:9px;color:#e9f6e4;font-size:10px;font-weight:900;letter-spacing:.18em}.wizard-progress>div{height:5px;background:#ffffff55;border-radius:20px;overflow:hidden}.wizard-progress>div span{display:block;height:100%;background:#fff;border-radius:20px;transition:width .25s ease}.wizard-step-icon{display:none}.wizard-fields h2{max-width:550px;margin:0 0 32px;color:#fff;font:900 clamp(29px,4vw,54px)/1.08 Nunito,Arial,sans-serif;letter-spacing:-.045em}.wizard-fields>p{max-width:500px;margin:-18px 0 28px;color:#ecf6e8;font-size:13px;line-height:1.55}.wizard-input-grid{gap:22px 20px}.wizard-input-grid label,.wizard-preferences label{color:#fff;font-size:clamp(13px,1.5vw,17px);font-weight:900}.wizard-input-grid label small,.wizard-preferences label small{font-size:11px;font-weight:700;opacity:.8}.wizard-input-grid input,.wizard-preferences input{min-height:46px;border:1px solid #ffffff90;background:#ffffff25;color:#fff;font-size:15px}.wizard-input-grid input::placeholder,.wizard-preferences input::placeholder{color:#e7f3e0}.wizard-input-grid input:focus,.wizard-preferences input:focus{border-color:#fff;outline:2px solid #ffffff99}.wizard-goal-input>label,.wizard-goal-value strong,.wizard-goal-input small,.wizard-range-labels{color:#fff}.wizard-goal-input>label{font-size:16px}.wizard-goal-value input{border:0;background:#ffffffec;color:#3d6942}.wizard-goal-input input[type=range]{background:linear-gradient(90deg,#fff var(--range-progress),#ffffff6b var(--range-progress))}.wizard-goal-input input[type=range]::-webkit-slider-thumb{background:var(--goal-color)}.wizard-actions{justify-content:space-between;margin-top:30px}.wizard-actions .button{min-height:46px}.wizard-actions .button.primary{margin-left:auto;background:#f1f8e7;color:#416c42}.wizard-actions .button.outlined{border-color:#ffffffb0;background:#ffffff18;color:#fff}.wizard-error{color:#fff;background:#b55e58;padding:10px 12px;border-radius:9px}
 @media(max-width:780px){.wizard-content{display:flex;flex-direction:column-reverse;min-height:0}.goal-art{min-height:0;height:clamp(245px,39dvh,410px);flex:none}.goal-art svg{height:100%;max-height:340px;width:min(100%,430px)}.goal-art-meter{bottom:18px}.wizard-fields{min-height:0;width:100%;padding:clamp(25px,5vw,40px);border-radius:30px 30px 0 0;justify-content:flex-start}.wizard-fields h2{font-size:clamp(28px,6vw,42px);margin-bottom:27px}.wizard-fields>p{margin:-16px 0 23px}.setup-shell{padding:0;display:block}.setup-card{width:100%;border-radius:0}.profile-wizard{border-radius:0;box-shadow:none}.settings-card .profile-wizard{border-radius:24px;overflow:hidden}.wizard-input-grid{grid-template-columns:1fr 1fr;gap:18px}.wizard-input-grid label{font-size:14px}.wizard-input-grid input{min-height:44px}}
 @media(max-width:480px){.goal-art{height:clamp(245px,37dvh,350px)}.wizard-fields{padding:25px 20px 30px;min-height:calc(100dvh - 270px)}.wizard-input-grid{grid-template-columns:1fr 1fr;gap:20px 12px}.wizard-input-grid label{font-size:13px}.wizard-input-grid input{font-size:13px;padding:9px}.wizard-fields h2{font-size:clamp(27px,8vw,38px)}.wizard-fields>p{font-size:12px}.wizard-actions{margin-top:auto;padding-top:24px}.wizard-actions .button{min-width:0}}
-.voice-backdrop,.voice-call,.voice-scanner{background:#6bc069}
-.voice-call .voice-avatar,.voice-scanner-preview{background:#57aa5a}
-.voice-square,.voice-call .voice-status,.voice-call-header select,.voice-scanner-head button,.voice-call-bottom .voice-replay,.voice-call-bottom .voice-retry{background:#86b96a}
-.voice-call-header,.voice-scanner-head{color:#fff}
-.voice-call-header .voice-live-dot{background:#fff;box-shadow:0 0 0 5px #ffffff3d}
-.voice-call-header select,.voice-call .voice-status,.voice-control-labels{color:#245c35}
+.voice-backdrop,.voice-call,.voice-scanner{background:#dff0dd}
+.voice-call{color:#245c35}
+.voice-call h2,.voice-call-header,.voice-scanner-head{color:#245c35}
+.voice-call .voice-avatar,.voice-scanner-preview{background:#7eae7a}
+.voice-square,.voice-call .voice-status,.voice-call-header select,.voice-scanner-head button,.voice-call-bottom .voice-replay,.voice-call-bottom .voice-retry{background:#7eae7a}
+.voice-call-header .voice-live-dot{background:#7eae7a;box-shadow:0 0 0 5px #7eae7a3d}
+.voice-call-header select,.voice-call .voice-status,.voice-control-labels,.voice-call-bottom .voice-replay,.voice-call-bottom .voice-retry{color:#245c35}
 .voice-square.mic-off{color:#ff575d}
 .voice-hangup{background:#ff575d}
 .voice-scanner{color:#245c35}
-.voice-camera-button,.voice-scanner form button{background:#57aa5a}
-.voice-scanner input{background:#e9f6e5;color:#245c35}
-@keyframes voice-pulse{50%{box-shadow:0 0 0 21px #86b96a66,0 16px 45px #57aa5a44}}
+.voice-camera-button,.voice-scanner form button{background:#7eae7a}
+.voice-scanner input{background:#f5faf3;color:#245c35}
+.voice-call button:focus-visible,.voice-call select:focus-visible,.voice-call input:focus-visible{outline-color:#245c35}
+@keyframes voice-pulse{50%{box-shadow:0 0 0 21px #7eae7a66,0 16px 45px #7eae7a44}}
