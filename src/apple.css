@@ -1,0 +1,156 @@
+/* Ajustes de interface para iPhone, iPad e Mac. As demais plataformas usam style.css. */
+html.apple-device {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  color: #203329;
+  -webkit-font-smoothing: antialiased;
+}
+html.apple-device h1,
+html.apple-device h2,
+html.apple-device h3,
+html.apple-device .brand,
+html.apple-device .mobile-brand,
+html.apple-device button,
+html.apple-device input,
+html.apple-device select,
+html.apple-device textarea {
+  font-family: inherit;
+}
+html.apple-device h1,
+html.apple-device h2,
+html.apple-device h3 { letter-spacing: -.025em; }
+html.apple-device .page-header h1 { font-size: clamp(32px, 3.2vw, 42px); line-height: 1.15; }
+html.apple-device .section-head h2 { font-size: 23px; line-height: 1.2; }
+html.apple-device .hero p,
+html.apple-device .page-header p,
+html.apple-device .goal-card p,
+html.apple-device .location-card p,
+html.apple-device .suggestions p,
+html.apple-device .results-card p { color: #526a55; font-size: 14px; line-height: 1.55; }
+html.apple-device .eyebrow,
+html.apple-device .welcome-line span { color: #5d775d; font-size: 11px; }
+html.apple-device .calorie-detail span,
+html.apple-device .calorie-detail p,
+html.apple-device .macro-line span,
+html.apple-device .meal-info>div,
+html.apple-device .plan-meal small,
+html.apple-device .quick-row small { color: #5d705e; font-size: 12px; }
+html.apple-device .meal-slot,
+html.apple-device .meal-time { font-size: 11px; }
+html.apple-device .chat-bubble { font-size: 14px; line-height: 1.55; }
+html.apple-device .topbar,
+html.apple-device .bottom-nav {
+  background: rgba(255,255,255,.86);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  backdrop-filter: saturate(180%) blur(22px);
+}
+html.apple-device :is(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid #397d49;
+  outline-offset: 2px;
+}
+
+html.apple-touch { -webkit-tap-highlight-color: transparent; }
+html.apple-touch button,
+html.apple-touch a,
+html.apple-touch select { touch-action: manipulation; }
+html.apple-touch .topbar {
+  height: calc(72px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(18px, env(safe-area-inset-left));
+  padding-right: max(18px, env(safe-area-inset-right));
+}
+html.apple-touch .content {
+  padding-left: max(18px, env(safe-area-inset-left));
+  padding-right: max(18px, env(safe-area-inset-right));
+  padding-bottom: calc(126px + env(safe-area-inset-bottom));
+}
+html.apple-touch .bottom-nav {
+  bottom: calc(9px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  min-height: 68px;
+  height: 68px;
+  border: 1px solid #d9e5d5;
+  border-radius: 24px;
+  box-shadow: 0 8px 28px #254b3629;
+}
+html.apple-touch .bottom-nav button { min-height: 44px; min-width: 44px; border-radius: 17px; }
+html.apple-touch .bottom-nav button svg { width: 24px; height: 24px; }
+html.apple-touch .bottom-nav button:active,
+html.apple-touch .button:active,
+html.apple-touch .meal-card:active,
+html.apple-touch .plan-meal:active { transform: scale(.97); }
+html.apple-touch .button,
+html.apple-touch .text-button,
+html.apple-touch .text-link,
+html.apple-touch .section-action,
+html.apple-touch .welcome-line button,
+html.apple-touch .dish-section-head button,
+html.apple-touch .dish-topbar button,
+html.apple-touch .icon-button,
+html.apple-touch .delete-button,
+html.apple-touch .quantity-controls button,
+html.apple-touch .voice-call-header select,
+html.apple-touch .voice-call-bottom .voice-replay,
+html.apple-touch .voice-call-bottom .voice-retry { min-height: 44px; }
+html.apple-touch .icon-button,
+html.apple-touch .delete-button,
+html.apple-touch .quantity-controls button { min-width: 44px; }
+html.apple-touch .button { font-size: 14px; }
+html.apple-touch .meal-card,
+html.apple-touch .plan-meal,
+html.apple-touch .quick-row,
+html.apple-touch .shopping-item { min-height: 56px; }
+html.apple-touch .day-strip button { min-height: 68px; }
+html.apple-touch .day-strip {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+html.apple-touch .day-strip::-webkit-scrollbar { display: none; }
+html.apple-touch .day-strip button { min-width: 48px; flex: 1 0 48px; scroll-snap-align: start; }
+html.apple-touch input:not([type="range"]),
+html.apple-touch select,
+html.apple-touch textarea {
+  min-height: 44px;
+  font-size: 16px;
+  border-radius: 12px;
+}
+html.apple-touch .wizard-goal-value input { font-size: 25px; }
+html.apple-touch .wizard-input-grid label,
+html.apple-touch .wizard-preferences label,
+html.apple-touch .form-grid label,
+html.apple-touch .stack-form label,
+html.apple-touch .auth-card label { font-size: 14px; }
+html.apple-touch .auth-card>p,
+html.apple-touch .wizard-fields>p { font-size: 14px; }
+html.apple-touch .dish-topbar { padding-top: calc(18px + env(safe-area-inset-top)); }
+html.apple-touch .dish-screen,
+html.apple-touch .voice-call,
+html.apple-touch .modal { overscroll-behavior: contain; }
+html.apple-touch .modal-backdrop {
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+html.apple-touch .modal { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px); }
+html.apple-touch .setup-shell { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html.apple-touch .auth-shell { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html.apple-touch .wizard-fields { padding-bottom: calc(30px + env(safe-area-inset-bottom)); }
+@media (max-width: 560px) {
+  html.apple-touch .hero p { font-size: 14px; }
+  html.apple-touch .page-header h1 { font-size: 32px; }
+  html.apple-touch .meal-card .meal-info>strong { font-size: 16px; }
+  html.apple-touch .plan-meal>div:nth-child(2) strong { font-size: 14px; }
+  html.apple-touch .dish-petal span { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.apple-device *, html.apple-device *::before, html.apple-device *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  html.apple-device .topbar, html.apple-device .bottom-nav { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
