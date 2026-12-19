@@ -1,13 +1,10 @@
-type CallSound = 'start' | 'end' | 'thinking'
+type CallSound = 'start' | 'end'
 
 const sources: Record<CallSound, string> = {
   start: '/call-start.mp3',
   end: '/call-end.mp3',
-  thinking: '/call-thinking.mp3',
 }
 
-// Reutilizar o mesmo elemento ajuda o Safari a tocar o som de "pensando"
-// depois que o usuário iniciou a chamada com um toque.
 const audio = new Audio(sources.start)
 audio.preload = 'auto'
 let current: CallSound | null = null
@@ -17,8 +14,8 @@ function play(kind: CallSound, onFinish?: () => void) {
   audio.onended = null
   audio.src = sources[kind]
   audio.currentTime = 0
-  audio.loop = kind === 'thinking'
-  audio.volume = kind === 'thinking' ? 0.22 : 1
+  audio.loop = false
+  audio.volume = 1
   current = kind
 
   let finished = false
@@ -34,17 +31,5 @@ function play(kind: CallSound, onFinish?: () => void) {
 }
 
 export function playCallSound(kind: 'start' | 'end') { play(kind) }
-
-export function playThinkingSound() {
-  if (current !== 'thinking') play('thinking')
-}
-
-export function stopThinkingSound() {
-  if (current !== 'thinking') return
-  audio.pause()
-  audio.currentTime = 0
-  audio.onended = null
-  current = null
-}
 
 export function endCallWithSound(onClose: () => void) { play('end', onClose) }

@@ -3,6 +3,7 @@ import { askAssistantDetailed, transcribeAudio } from './api'
 import type { AppData, Offer, Profile } from './data'
 import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
 import { playElevenSpeech, useElevenVoices } from './elevenSpeech'
+import { useThinkingSound } from './thinkingSound'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
 type CallAudio = { streamPromise: Promise<MediaStream>; context: AudioContext }
@@ -39,6 +40,7 @@ async function containsVoice(blob: Blob): Promise<boolean> {
 
 export default function RecordedVoiceCall({ profile, data, audio, onClose }: { profile: Profile; data: AppData; audio: CallAudio; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
+  useThinkingSound(audio.context, phase === 'thinking')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
   const [offers, setOffers] = useState<Offer[]>([])

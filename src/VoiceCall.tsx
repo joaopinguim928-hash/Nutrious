@@ -3,6 +3,7 @@ import { askAssistantDetailed } from './api'
 import type { AppData, Offer, Profile } from './data'
 import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
 import { playElevenSpeech, useElevenVoices } from './elevenSpeech'
+import { useThinkingSound } from './thinkingSound'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
 type RecognitionEvent = { resultIndex?: number; results: ArrayLike<ArrayLike<{ transcript: string; confidence?: number }>> }
@@ -25,6 +26,7 @@ type SpeechWindow = Window & {
 }
 export default function VoiceCall({ profile, data, context, onClose }: { profile: Profile; data: AppData; context: AudioContext; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
+  useThinkingSound(context, phase === 'thinking')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
   const [offers, setOffers] = useState<Offer[]>([])

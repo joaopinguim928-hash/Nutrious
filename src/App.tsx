@@ -9,6 +9,7 @@ import type { AppwriteUser, ChatMessage } from './api'
 import VoiceCall from './VoiceCall'
 import RecordedVoiceCall from './RecordedVoiceCall'
 import { playCallSound } from './callSounds'
+import { preloadThinkingSound } from './thinkingSound'
 import MealPhoto from './MealPhoto'
 import { preparePlanPhotos } from './mealImageStore'
 import DishScreen from './DishScreen'
@@ -190,6 +191,7 @@ function ChatScreen({ messages, setMessages, data, demo }: { messages: ChatMessa
     const webkit = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent))
     const context = new AudioContext()
     void context.resume()
+    preloadThinkingSound(context)
     setCallContext(context)
     if (webkit && navigator.mediaDevices?.getUserMedia && 'MediaRecorder' in window && 'AudioContext' in window) {
       const streamPromise = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })

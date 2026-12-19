@@ -4,7 +4,7 @@ import { Barcode, Camera, Mic, MicOff, PhoneOff, Search, Volume2, X } from 'luci
 import { findProduct } from './api'
 import type { Offer } from './data'
 import type { ElevenVoice } from './api'
-import { endCallWithSound, playThinkingSound, stopThinkingSound } from './callSounds'
+import { endCallWithSound } from './callSounds'
 
 export type ScannedProduct = Awaited<ReturnType<typeof findProduct>>
 type Props = {
@@ -44,12 +44,6 @@ export default function CallScreen({ phase, label, error, micOn, onToggleMic, on
   const openRef = useRef(false)
 
   useEffect(() => () => { openRef.current = false; controlsRef.current?.stop() }, [])
-  useEffect(() => {
-    if (phase === 'thinking') playThinkingSound()
-    else stopThinkingSound()
-    return stopThinkingSound
-  }, [phase])
-
   const openScanner = () => {
     openRef.current = true
     setScannerOpen(true)
