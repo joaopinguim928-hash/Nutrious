@@ -67,6 +67,24 @@ export async function transcribeAudio(audio: string) {
   const data = await request<{ text: string }>('/transcribe', { audio })
   return data.text
 }
+export type ElevenVoice = { id: string; name: string }
+export async function listSpeechVoices(): Promise<{ voices: ElevenVoice[]; defaultVoiceId: string }> {
+  const response = await fetch('/api/speech', { credentials: 'same-origin' })
+  const data = await response.json().catch(() => ({})) as { voices?: ElevenVoice[]; defaultVoiceId?: string; error?: string }
+  if (!response.ok) throw new Error(data.error || `Erro ${response.status}`)
+  return { voices: data.voices || [], defaultVoiceId: data.defaultVoiceId || '' }
+}
+export async function synthesizeSpeech(text: string, voiceId: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch('/api/speech', {
+    method: 'POST', credentials: 'same-origin', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, voiceId })
+  })
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({})) as { error?: string }
+    throw new Error(data.error || `ElevenLabs: erro ${response.status}`)
+  }
+  return response.arrayBuffer()
+}
 export async function findOffers(items: string[], city: string, cep: string): Promise<Offer[]> {
   const data = await request<{ offers: Offer[] }>('/offers', { items, city, cep })
   return data.offers

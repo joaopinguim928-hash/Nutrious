@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shoppingNeeds, makeDemoPlan, initialData, emptyData } from '../src/data.ts'
-import { handle } from '../server/handlers.ts'
+import { handle, handleSpeech } from '../server/handlers.ts'
 import appwriteProxy from '../api/appwrite.ts'
 
 test('as funções da Vercel carregam seus módulos compartilhados', async () => {
@@ -252,5 +252,35 @@ test('Mila consulta produto pelo código de barras e distingue dados ausentes', 
     assert.equal(response.status, 200)
     assert.match(system, /Iogurte teste/)
     assert.match(system, /"added-sugars_100g":null/)
+  } finally { globalThis.fetch = originalFetch; process.env = previous }
+})
+
+test('voz ElevenLabs exige sessão e devolve áudio sem expor a chave', async () => {
+  const previous = { ...process.env }
+  const originalFetch = globalThis.fetch
+  process.env.VITE_APPWRITE_ENDPOINT = 'https://appwrite.example/v1'
+  process.env.VITE_APPWRITE_PROJECT_ID = 'project'
+  process.env.ELEVENLABS_API_KEY = 'private-test-key'
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options })
+    if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
+    if (String(url).endsWith('/v1/voices')) return Response.json({ voices: [{ voice_id: '12345678901234567890', name: 'Mila' }] })
+    return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/mpeg' } })
+  }
+  try {
+    const url = 'https://nutrious.vercel.app/api/speech'
+    assert.equal((await handleSpeech(new Request(url, { method: 'POST', body: JSON.stringify({ text: 'Oi' }) }))).status, 401)
+    const headers = { Cookie: 'a_session_project=secret' }
+    const voices = await handleSpeech(new Request(url, { headers }))
+    assert.equal((await voices.json()).voices[0].name, 'Mila')
+    const audio = await handleSpeech(new Request(url, { method: 'POST', headers, body: JSON.stringify({ text: 'Olá!', voiceId: '12345678901234567890' }) }))
+    assert.equal(audio.status, 200)
+    assert.equal(audio.headers.get('content-type'), 'audio/mpeg')
+    assert.deepEqual([...new Uint8Array(await audio.arrayBuffer())], [1, 2, 3])
+    const call = calls.find(item => item.url.includes('/text-to-speech/'))
+    assert.equal(call.options.headers['xi-api-key'], 'private-test-key')
+    assert.equal(JSON.parse(call.options.body).model_id, 'eleven_multilingual_v2')
+    assert.equal(audio.headers.get('xi-api-key'), null)
   } finally { globalThis.fetch = originalFetch; process.env = previous }
 })

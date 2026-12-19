@@ -5,6 +5,7 @@
     "api/plan.ts": { "includeFiles": "server/handlers.ts" },
     "api/offers.ts": { "includeFiles": "server/handlers.ts" },
     "api/transcribe.ts": { "includeFiles": "server/handlers.ts" },
-    "api/meal-image.ts": { "includeFiles": "server/handlers.ts" }
+    "api/meal-image.ts": { "includeFiles": "server/handlers.ts" },
+    "api/speech.ts": { "includeFiles": "server/handlers.ts" }
   }
 }

@@ -3,6 +3,7 @@ import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
 import { Barcode, Camera, Mic, MicOff, PhoneOff, Search, Volume2, X } from 'lucide-react'
 import { findProduct } from './api'
 import type { Offer } from './data'
+import type { ElevenVoice } from './api'
 
 export type ScannedProduct = Awaited<ReturnType<typeof findProduct>>
 type Props = {
@@ -17,9 +18,9 @@ type Props = {
   hasAnswer: boolean
   offers: Offer[]
   onReplay: () => void
-  voices: SpeechSynthesisVoice[]
-  voiceUri: string
-  onVoiceChange: (uri: string) => void
+  voices: ElevenVoice[]
+  voiceId: string
+  onVoiceChange: (id: string) => void
   onRetry?: () => void
 }
 
@@ -29,7 +30,7 @@ export function productQuestion(product: ScannedProduct, barcode: string) {
   return `Escaneei o produto ${product.product_name || 'sem nome'} (marca ${product.brands || 'não informada'}, código ${barcode}). Dados do Open Food Facts por 100 g: calorias ${typeof n['energy-kcal_100g'] === 'number' ? `${n['energy-kcal_100g']} kcal` : 'não informado'}; carboidratos ${number('carbohydrates_100g')}; açúcares totais ${number('sugars_100g')}; açúcares adicionados ${number('added-sugars_100g')}; proteínas ${number('proteins_100g')}; gorduras ${number('fat_100g')}; fibras ${number('fiber_100g')}; sódio ${number('sodium_100g')}. Explique por voz, de forma breve e simples, o que esses dados significam. Não presuma que um valor não informado seja zero.`
 }
 
-export default function CallScreen({ phase, label, error, micOn, onToggleMic, onClose, onProduct, onScannerChange, hasAnswer, offers, onReplay, voices, voiceUri, onVoiceChange, onRetry }: Props) {
+export default function CallScreen({ phase, label, error, micOn, onToggleMic, onClose, onProduct, onScannerChange, hasAnswer, offers, onReplay, voices, voiceId, onVoiceChange, onRetry }: Props) {
   const [scannerOpen, setScannerOpen] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [barcode, setBarcode] = useState('')
@@ -97,7 +98,7 @@ export default function CallScreen({ phase, label, error, micOn, onToggleMic, on
 
   return <div className="voice-backdrop" role="dialog" aria-modal="true" aria-label="Chamada com Mila">
     <div className="voice-call">
-      <header className="voice-call-header"><span className="voice-live-dot"/> EM CHAMADA <label>Voz <select value={voices.some(voice => voice.voiceURI === voiceUri) ? voiceUri : ''} onChange={event => onVoiceChange(event.target.value)} aria-label="Voz da Mila"><option value="">Do aparelho</option>{voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}</select></label></header>
+      <header className="voice-call-header"><span className="voice-live-dot"/> EM CHAMADA <label>Voz <select value={voices.some(voice => voice.id === voiceId) ? voiceId : ''} onChange={event => onVoiceChange(event.target.value)} aria-label="Voz da Mila"><option value="">Padrão ElevenLabs</option>{voices.map(voice => <option key={voice.id} value={voice.id}>{voice.name}</option>)}</select></label></header>
       <div className="voice-identity"><div className={`voice-avatar ${phase}`}><img src={phase === 'speaking' ? '/mila-falando.webp' : phase === 'listening' ? '/mila-ouvindo.webp' : phase === 'thinking' ? '/mila-pensando.webp' : '/mila-parada.webp'} alt={phase === 'speaking' ? 'Mila falando' : phase === 'listening' ? 'Mila ouvindo' : phase === 'thinking' ? 'Mila pensando' : 'Mila aguardando'}/></div><h2>Mila</h2><p className="voice-status" aria-live="polite">{label}</p>{error && <p className="voice-error" role="alert">{error}</p>}</div>
       <div className="voice-call-bottom">
         {hasAnswer && <button className="voice-replay" type="button" onClick={onReplay}><Volume2 size={18}/> Ouvir novamente</button>}

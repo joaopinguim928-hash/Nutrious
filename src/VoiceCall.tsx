@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { askAssistantDetailed } from './api'
 import type { AppData, Offer, Profile } from './data'
 import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
+import { playElevenSpeech, useElevenVoices } from './elevenSpeech'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
 type RecognitionEvent = { resultIndex?: number; results: ArrayLike<ArrayLike<{ transcript: string; confidence?: number }>> }
@@ -22,19 +23,15 @@ type SpeechWindow = Window & {
   SpeechRecognition?: new () => Recognition
   webkitSpeechRecognition?: new () => Recognition
 }
-const VOICE_KEY = 'nutripomar-voice-uri'
-
-export default function VoiceCall({ profile, data, onClose }: { profile: Profile; data: AppData; onClose: () => void }) {
+export default function VoiceCall({ profile, data, context, onClose }: { profile: Profile; data: AppData; context: AudioContext; onClose: () => void }) {
   const [phase, setPhase] = useState<'connecting' | 'listening' | 'thinking' | 'preparing' | 'speaking' | 'error'>('connecting')
   const [error, setError] = useState('')
   const [hasAnswer, setHasAnswer] = useState(false)
   const [offers, setOffers] = useState<Offer[]>([])
   const [micOn, setMicOn] = useState(true)
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
-  const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
-  const voiceUriRef = useRef(voiceUri)
+  const { voices, voiceId, voiceIdRef, selectVoice } = useElevenVoices()
   const recognitionRef = useRef<Recognition | null>(null)
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
+  const speechRef = useRef<AbortController | null>(null)
   const lastAnswerRef = useRef('')
   const replayRef = useRef<() => void>(() => {})
   const retryRef = useRef<() => void>(() => {})
@@ -43,7 +40,6 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
   const productRef = useRef<(product: ScannedProduct, barcode: string) => void>(() => {})
   const micOnRef = useRef(true)
   const scannerOpenRef = useRef(false)
-  const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const listenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeRef = useRef(false)
   const processingRef = useRef(false)
@@ -51,28 +47,17 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
   const restartCountRef = useRef(0)
 
   useEffect(() => {
-    if (!window.speechSynthesis) return
-    const synthesis = window.speechSynthesis
-    const refreshVoices = () => setVoices(synthesis.getVoices().filter(voice => voice.lang.toLowerCase().startsWith('pt')))
-    refreshVoices()
-    synthesis.addEventListener('voiceschanged', refreshVoices)
-    return () => synthesis.removeEventListener('voiceschanged', refreshVoices)
-  }, [])
-
-  useEffect(() => {
     activeRef.current = true
     const speechWindow = window as SpeechWindow
     const RecognitionClass = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
-    if (!RecognitionClass || !window.speechSynthesis) {
+    if (!RecognitionClass) {
       setPhase('error')
       setError('A chamada por voz não está disponível neste navegador. Tente usar o Chrome ou Edge atualizado.')
-      return () => { activeRef.current = false }
+      return () => { activeRef.current = false; void context.close() }
     }
 
     const clearTimers = () => {
-      if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
       if (listenTimerRef.current) clearTimeout(listenTimerRef.current)
-      audioTimerRef.current = null
       listenTimerRef.current = null
     }
     const discardRecognition = () => {
@@ -175,29 +160,17 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
     const playAnswer = (answer: string) => {
       if (!activeRef.current) return
       clearTimers()
+      speechRef.current?.abort()
+      const controller = new AbortController()
+      speechRef.current = controller
       processingRef.current = true
-      utteranceRef.current = null
-      window.speechSynthesis.cancel()
-
-      const utterance = new SpeechSynthesisUtterance(answer)
-      utterance.lang = 'pt-BR'
-      utterance.volume = 1
-      utterance.rate = 0.98
-      const selectedVoice = window.speechSynthesis.getVoices().find(voice => voice.voiceURI === voiceUriRef.current)
-      if (voiceUriRef.current && selectedVoice) utterance.voice = selectedVoice
-      utteranceRef.current = utterance
-      let started = false
-      utterance.onstart = () => {
-        if (utteranceRef.current !== utterance) return
-        started = true
-        if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
-        setPhase('speaking')
-        setError('')
-      }
-      utterance.onend = () => {
-        if (utteranceRef.current !== utterance) return
-        if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
-        utteranceRef.current = null
+      setPhase('preparing')
+      setError('')
+      void playElevenSpeech(context, answer, voiceIdRef.current, controller.signal, () => {
+        if (activeRef.current && speechRef.current === controller) setPhase('speaking')
+      }).then(() => {
+        if (!activeRef.current || speechRef.current !== controller) return
+        speechRef.current = null
         setPhase('connecting')
         listenTimerRef.current = setTimeout(() => {
           if (!activeRef.current) return
@@ -208,35 +181,20 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
             setError('')
           } else listen()
         }, 800)
-      }
-      utterance.onerror = () => {
-        if (utteranceRef.current !== utterance) return
-        if (audioTimerRef.current) clearTimeout(audioTimerRef.current)
-        utteranceRef.current = null
+      }).catch(cause => {
+        if (!activeRef.current || speechRef.current !== controller || controller.signal.aborted) return
+        speechRef.current = null
         processingRef.current = false
-        setPhase('error')
-        setError('O Safari não reproduziu o áudio. Toque em “Ouvir novamente”.')
-      }
-      setPhase('preparing')
-      window.speechSynthesis.speak(utterance)
-      window.speechSynthesis.resume()
-      audioTimerRef.current = setTimeout(() => {
-        if (!started && utteranceRef.current === utterance && activeRef.current) {
-          utteranceRef.current = null
-          processingRef.current = false
-          window.speechSynthesis.cancel()
-          setPhase('error')
-          setError('O áudio não iniciou automaticamente. Toque em “Ouvir novamente”.')
-        }
-      }, 5000)
+        pause(`Não consegui reproduzir a voz da Mila: ${cause instanceof Error ? cause.message : 'tente novamente.'}`)
+      })
     }
     replayRef.current = () => { if (lastAnswerRef.current) playAnswer(lastAnswerRef.current) }
 
     retryRef.current = () => {
       clearTimers()
       discardRecognition()
-      utteranceRef.current = null
-      window.speechSynthesis.cancel()
+      speechRef.current?.abort()
+      speechRef.current = null
       processingRef.current = false
       restartCountRef.current = 0
       listen()
@@ -259,8 +217,8 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
     productRef.current = (product, barcode) => {
       clearTimers()
       discardRecognition()
-      utteranceRef.current = null
-      window.speechSynthesis.cancel()
+      speechRef.current?.abort()
+      speechRef.current = null
       processingRef.current = true
       setPhase('thinking')
       historyRef.current = [...historyRef.current, { role: 'user' as const, content: productQuestion(product, barcode) }].slice(-8)
@@ -283,10 +241,11 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
       activeRef.current = false
       clearTimers()
       discardRecognition()
-      utteranceRef.current = null
-      window.speechSynthesis.cancel()
+      speechRef.current?.abort()
+      speechRef.current = null
+      void context.close()
     }
-  }, [profile, data])
+  }, [profile, data, context, voiceIdRef])
 
   const label = {
     connecting: 'Abrindo o microfone...',
@@ -297,9 +256,5 @@ export default function VoiceCall({ profile, data, onClose }: { profile: Profile
     error: 'Chamada pausada'
   }[phase]
 
-  return <CallScreen phase={phase} label={micOn ? label : 'Microfone desligado'} error={error} micOn={micOn} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerChangeRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} offers={offers} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
-    voiceUriRef.current = next
-    setVoiceUri(next)
-    try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
-  }}/>
+  return <CallScreen phase={phase} label={micOn ? label : 'Microfone desligado'} error={error} micOn={micOn} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerChangeRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} offers={offers} voices={voices} voiceId={voiceId} onVoiceChange={selectVoice}/>
 }

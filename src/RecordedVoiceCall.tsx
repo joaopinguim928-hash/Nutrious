@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { askAssistantDetailed, transcribeAudio } from './api'
 import type { AppData, Offer, Profile } from './data'
 import CallScreen, { productQuestion, type ScannedProduct } from './CallScreen'
+import { playElevenSpeech, useElevenVoices } from './elevenSpeech'
 
 type VoiceMessage = { role: 'user' | 'assistant'; content: string }
 type CallAudio = { streamPromise: Promise<MediaStream>; context: AudioContext }
-const VOICE_KEY = 'nutripomar-voice-uri'
 
 function toBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -44,9 +44,7 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
   const [offers, setOffers] = useState<Offer[]>([])
   const [micConnected, setMicConnected] = useState(false)
   const [micMuted, setMicMuted] = useState(false)
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
-  const [voiceUri, setVoiceUri] = useState(() => { try { return localStorage.getItem(VOICE_KEY) || '' } catch { return '' } })
-  const voiceUriRef = useRef(voiceUri)
+  const { voices, voiceId, voiceIdRef, selectVoice } = useElevenVoices()
   const replayRef = useRef<() => void>(() => {})
   const retryRef = useRef<() => void>(() => {})
   const toggleMicRef = useRef<() => void>(() => {})
@@ -54,14 +52,6 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
   const productRef = useRef<(product: ScannedProduct, barcode: string) => void>(() => {})
   const micMutedRef = useRef(false)
   const scannerOpenRef = useRef(false)
-
-  useEffect(() => {
-    const synthesis = window.speechSynthesis
-    const refresh = () => setVoices(synthesis.getVoices().filter(voice => voice.lang.toLowerCase().startsWith('pt')))
-    refresh()
-    synthesis.addEventListener('voiceschanged', refresh)
-    return () => synthesis.removeEventListener('voiceschanged', refresh)
-  }, [])
 
   useEffect(() => {
     let active = true
@@ -73,9 +63,7 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
     let stream: MediaStream | null = null
     let animation = 0
     let timer: ReturnType<typeof setTimeout> | null = null
-    let speechWatch: ReturnType<typeof setInterval> | null = null
-    let speechLimit: ReturnType<typeof setTimeout> | null = null
-    let utterance: SpeechSynthesisUtterance | null = null
+    let speechController: AbortController | null = null
     let lastAnswer = ''
     let lastSpeech = 0
     let recordingSince = 0
@@ -90,12 +78,6 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
     const context = audio.context
 
     const clearTimer = () => { if (timer) clearTimeout(timer); timer = null }
-    const clearSpeechWatch = () => {
-      if (speechWatch) clearInterval(speechWatch)
-      if (speechLimit) clearTimeout(speechLimit)
-      speechWatch = null
-      speechLimit = null
-    }
     const resumeListening = async () => {
       if (!active) return
       try {
@@ -132,66 +114,29 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
       if (!active) return
       busy = true
       clearTimer()
-      clearSpeechWatch()
-      window.speechSynthesis.cancel()
-      const spoken = new SpeechSynthesisUtterance(answer)
-      spoken.lang = 'pt-BR'
-      spoken.volume = 1
-      spoken.rate = 0.98
-      const selected = window.speechSynthesis.getVoices().find(voice => voice.voiceURI === voiceUriRef.current)
-      if (voiceUriRef.current && selected) spoken.voice = selected
-      utterance = spoken
-      let started = false
-      const finishSpeech = () => {
-        if (!active || utterance !== spoken) return
-        clearTimer()
-        clearSpeechWatch()
-        utterance = null
-        if (window.speechSynthesis.speaking) window.speechSynthesis.cancel()
+      speechController?.abort()
+      const controller = new AbortController()
+      speechController = controller
+      setPhase('preparing')
+      setError('')
+      void playElevenSpeech(context, answer, voiceIdRef.current, controller.signal, () => {
+        if (active && speechController === controller) setPhase('speaking')
+      }).then(() => {
+        if (!active || speechController !== controller) return
+        speechController = null
         setPhase('connecting')
         timer = setTimeout(() => { void resumeListening() }, 800)
-      }
-      spoken.onstart = () => {
-        if (!active || utterance !== spoken) return
-        started = true
-        clearTimer()
-        setPhase('speaking')
-        let silentChecks = 0
-        const startedAt = Date.now()
-        speechWatch = setInterval(() => {
-          if (!active || utterance !== spoken || Date.now() - startedAt < 1800) return
-          silentChecks = window.speechSynthesis.speaking ? 0 : silentChecks + 1
-          if (silentChecks >= 3) finishSpeech()
-        }, 400)
-        speechLimit = setTimeout(finishSpeech, Math.min(180000, Math.max(15000, answer.length * 110 + 5000)))
-      }
-      spoken.onend = finishSpeech
-      spoken.onerror = () => {
-        if (utterance !== spoken) return
-        if (started && !window.speechSynthesis.speaking) { finishSpeech(); return }
-        clearTimer()
-        clearSpeechWatch()
-        utterance = null
-        pause('O áudio não foi reproduzido. Toque em “Ouvir novamente”.')
-      }
-      setPhase('preparing')
-      window.speechSynthesis.speak(spoken)
-      window.speechSynthesis.resume()
-      timer = setTimeout(() => {
-        if (!started && utterance === spoken) {
-          utterance = null
-          clearSpeechWatch()
-          window.speechSynthesis.cancel()
-          pause('O áudio não iniciou. Toque em “Ouvir novamente”.')
-        }
-      }, 5000)
+      }).catch(cause => {
+        if (!active || speechController !== controller || controller.signal.aborted) return
+        speechController = null
+        pause(`Não consegui reproduzir a voz da Mila: ${cause instanceof Error ? cause.message : 'tente novamente.'}`)
+      })
     }
     replayRef.current = () => { if (lastAnswer) play(lastAnswer) }
     retryRef.current = () => {
       clearTimer()
-      clearSpeechWatch()
-      utterance = null
-      window.speechSynthesis.cancel()
+      speechController?.abort()
+      speechController = null
       void resumeListening()
     }
     toggleMicRef.current = () => {
@@ -201,7 +146,7 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
       if (micMutedRef.current) {
         if (recorder?.state === 'recording') { discardRecording = true; recorder.stop() }
         busy = true
-      } else if (!productPending && !utterance && !scannerOpenRef.current) {
+      } else if (!productPending && !speechController && !scannerOpenRef.current) {
         busy = false
         if (stream?.getAudioTracks().some(track => track.readyState === 'live')) setPhase('listening')
       }
@@ -211,16 +156,15 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
       if (open) {
         if (recorder?.state === 'recording') { discardRecording = true; recorder.stop() }
         busy = true
-      } else if (!productPending && !utterance && !micMutedRef.current) busy = false
+      } else if (!productPending && !speechController && !micMutedRef.current) busy = false
     }
     productRef.current = (product, barcode) => {
       productPending = true
       if (recorder?.state === 'recording') { discardRecording = true; recorder.stop() }
       busy = true
       clearTimer()
-      clearSpeechWatch()
-      utterance = null
-      window.speechSynthesis.cancel()
+      speechController?.abort()
+      speechController = null
       setPhase('thinking')
       history.push({ role: 'user', content: productQuestion(product, barcode) })
       askAssistantDetailed(history.slice(-8), data).then(reply => {
@@ -331,18 +275,17 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
       listening = false
       busy = true
       clearTimer()
-      clearSpeechWatch()
       cancelAnimationFrame(animation)
       if (recorder?.state === 'recording') recorder.stop()
       source?.disconnect()
       silentOutput?.disconnect()
       stream?.getTracks().forEach(track => track.stop())
       void audio.streamPromise.then(readyStream => readyStream.getTracks().forEach(track => track.stop())).catch(() => {})
+      speechController?.abort()
+      speechController = null
       void context.close()
-      utterance = null
-      window.speechSynthesis.cancel()
     }
-  }, [audio, profile, data])
+  }, [audio, profile, data, voiceIdRef])
 
   const label = {
     connecting: 'Preparando a conversa...', listening: 'Pode falar, estou ouvindo',
@@ -350,9 +293,5 @@ export default function RecordedVoiceCall({ profile, data, audio, onClose }: { p
     speaking: 'Mila está falando', error: 'Chamada pausada'
   }[phase]
 
-  return <CallScreen phase={phase} label={micMuted ? 'Microfone desligado' : label} error={error} micOn={micConnected && !micMuted} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} offers={offers} voices={voices} voiceUri={voiceUri} onVoiceChange={next => {
-    voiceUriRef.current = next
-    setVoiceUri(next)
-    try { localStorage.setItem(VOICE_KEY, next) } catch { /* Storage unavailable */ }
-  }}/>
+  return <CallScreen phase={phase} label={micMuted ? 'Microfone desligado' : label} error={error} micOn={micConnected && !micMuted} onToggleMic={() => toggleMicRef.current()} onClose={onClose} onProduct={(product, barcode) => productRef.current(product, barcode)} onScannerChange={open => scannerRef.current(open)} hasAnswer={hasAnswer} onReplay={() => replayRef.current()} onRetry={() => retryRef.current()} offers={offers} voices={voices} voiceId={voiceId} onVoiceChange={selectVoice}/>
 }

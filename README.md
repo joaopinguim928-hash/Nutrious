@@ -4,10 +4,11 @@ O site e sua API são publicados **juntos na Vercel**. A Cloudflare fornece some
 
 | Serviço | Função no app | Onde configurar |
 | --- | --- | --- |
-| Vercel | Hospeda o site e as rotas `/api/plan`, `/api/chat` e `/api/offers` | Projeto importado do GitHub |
+| Vercel | Hospeda o site e as rotas `/api/...` | Projeto importado do GitHub |
 | Appwrite | Guarda contas, perfil, cardápio e despensa | Projeto, database e table |
 | Cloudflare Workers AI | Gera cardápios e respostas | Account ID e API token na Vercel |
 | Tavily | Pesquisa ofertas na internet | API key na Vercel |
+| ElevenLabs | Lê em voz alta as respostas da Mila durante as ligações | API key na Vercel |
 
 ## 1. Testar a interface sem contas
 
@@ -44,8 +45,11 @@ Em **Vercel → Settings → Environment Variables**, adicione as seguintes vari
 | `CLOUDFLARE_ACCOUNT_ID` | ID da sua conta Cloudflare |
 | `CLOUDFLARE_API_TOKEN` | Token da Cloudflare com acesso à API Workers AI |
 | `TAVILY_API_KEY` | Chave de API da Tavily |
+| `ELEVENLABS_API_KEY` | Chave da ElevenLabs para a voz nas ligações com a Mila |
 
-Essas três variáveis **não** têm prefixo `VITE_`, portanto não entram no navegador. Não coloque seus valores no GitHub nem envie os tokens pelo chat. Faça um novo deploy após salvá-las.
+Essas variáveis **não** têm prefixo `VITE_`, portanto não entram no navegador. Não coloque seus valores no GitHub nem envie os tokens pelo chat. Faça um novo deploy após salvá-las.
+
+Para ativar a voz da Mila, crie uma chave em **ElevenLabs → Developers → API Keys** e coloque seu valor em `ELEVENLABS_API_KEY` na Vercel. A chamada lista as vozes disponíveis nessa conta; você pode escolher uma no topo da tela da ligação. `ELEVENLABS_VOICE_ID` é opcional e define a voz inicial (o ID aparece nos detalhes da voz na ElevenLabs). Sem ele, o app usa a primeira voz da conta. `ELEVENLABS_MODEL_ID` também é opcional; o padrão é `eleven_multilingual_v2`, que fala português. A ElevenLabs pode cobrar pelo áudio gerado conforme seu plano. Depois de adicionar a chave, faça um novo deploy na Vercel.
 
 O frontend chama `/api/plan`, `/api/chat` e `/api/offers` no **mesmo domínio da Vercel**. Você **não precisa de `VITE_API_URL`** nem de uma URL `.workers.dev`. A API da Vercel valida a sessão no Appwrite antes de usar Cloudflare ou Tavily; não há JWT para configurar.
 

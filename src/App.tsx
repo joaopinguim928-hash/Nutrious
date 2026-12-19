@@ -175,6 +175,7 @@ function ChatScreen({ messages, setMessages, data, demo }: { messages: ChatMessa
   const profile = data.profile
   const [input, setInput] = useState(''), [busy, setBusy] = useState(false), [callOpen, setCallOpen] = useState(false)
   const [callAudio, setCallAudio] = useState<{ streamPromise: Promise<MediaStream>; context: AudioContext } | null>(null)
+  const [callContext, setCallContext] = useState<AudioContext | null>(null)
   const messageList = useRef<HTMLDivElement>(null)
   useEffect(() => { if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight }, [messages])
   async function send(text = input) {
@@ -185,24 +186,16 @@ function ChatScreen({ messages, setMessages, data, demo }: { messages: ChatMessa
   }
   function startCall() {
     const webkit = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent))
+    const context = new AudioContext()
+    void context.resume()
+    setCallContext(context)
     if (webkit && navigator.mediaDevices?.getUserMedia && 'MediaRecorder' in window && 'AudioContext' in window) {
-      const context = new AudioContext()
-      void context.resume()
       const streamPromise = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
       setCallAudio({ context, streamPromise })
     } else setCallAudio(null)
-    // Safari exige que a síntese de voz seja ativada diretamente pelo toque.
-    if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
-      try {
-        const primer = new SpeechSynthesisUtterance(' ')
-        primer.volume = 0
-        window.speechSynthesis.speak(primer)
-        window.speechSynthesis.resume()
-      } catch { /* A chamada ainda pode oferecer reprodução manual. */ }
-    }
     setCallOpen(true)
   }
-  return <><div className="page-header"><div><span className="eyebrow">PODE PERGUNTAR</span><h1>Sua assistente <span>✨</span></h1><p>Uma conversa leve sobre alimentação e seu planejamento.</p></div><button className="button primary voice-start" onClick={startCall} disabled={demo} title={demo ? "Entre na conta para usar a chamada" : undefined}><Phone size={18}/> Ligar para Mila</button></div><div className="chat-layout"><div className="chat-panel"><div className="chat-header"><div className="chat-avatar"><img src="/mila-parada.webp" alt="Mila, brócolis"/></div><div><strong>Mila, do NutriPomar</strong><small><span className="online-dot"/> Aqui para ajudar</small></div></div><div className="chat-messages" ref={messageList}>{messages.map((m, i) => <div key={i} className={`chat-message ${m.role}`}><div className="chat-bubble">{m.content}{m.offers?.length ? <div className="chat-offers">{m.offers.map((offer, index) => <a key={`${offer.url}-${index}`} href={offer.url} target="_blank" rel="noopener noreferrer"><strong>{offer.item} · {offer.store}</strong><span>{money.format(offer.price)} · Consultado em {new Date(offer.checkedAt).toLocaleString('pt-BR')}</span></a>)}</div> : null}</div></div>)}{busy && <div className="chat-message assistant"><div className="chat-bubble typing"><span/><span/><span/></div></div>}</div><form className="chat-input" onSubmit={e => { e.preventDefault(); send() }}><input value={input} onChange={e => setInput(e.target.value)} placeholder="Escreva sua pergunta..." aria-label="Sua pergunta"/><button disabled={!input.trim() || busy} aria-label="Enviar pergunta"><Send size={20}/></button></form></div><aside className="suggestions"><div className="card"><div className="suggestions-icon"><Sparkles size={22}/></div><h3>Por onde começar?</h3><p>Toque em uma sugestão para conversar comigo.</p>{['O que tenho na despensa?', 'O que falta comprar para meu cardápio?', 'Pesquise o preço da banana na minha cidade', 'Consulte um produto pelo código de barras'].map(q => <button key={q} onClick={() => send(q)}>{q}<ArrowRight size={15}/></button>)}</div><div className="chat-disclaimer"><CircleHelp size={18}/> A assistente fornece informações gerais e não substitui orientação profissional individual.</div></aside></div>{callOpen && (callAudio ? <RecordedVoiceCall profile={profile} data={data} audio={callAudio} onClose={() => setCallOpen(false)}/> : <VoiceCall profile={profile} data={data} onClose={() => setCallOpen(false)}/>)}</>
+  return <><div className="page-header"><div><span className="eyebrow">PODE PERGUNTAR</span><h1>Sua assistente <span>✨</span></h1><p>Uma conversa leve sobre alimentação e seu planejamento.</p></div><button className="button primary voice-start" onClick={startCall} disabled={demo} title={demo ? "Entre na conta para usar a chamada" : undefined}><Phone size={18}/> Ligar para Mila</button></div><div className="chat-layout"><div className="chat-panel"><div className="chat-header"><div className="chat-avatar"><img src="/mila-parada.webp" alt="Mila, brócolis"/></div><div><strong>Mila, do NutriPomar</strong><small><span className="online-dot"/> Aqui para ajudar</small></div></div><div className="chat-messages" ref={messageList}>{messages.map((m, i) => <div key={i} className={`chat-message ${m.role}`}><div className="chat-bubble">{m.content}{m.offers?.length ? <div className="chat-offers">{m.offers.map((offer, index) => <a key={`${offer.url}-${index}`} href={offer.url} target="_blank" rel="noopener noreferrer"><strong>{offer.item} · {offer.store}</strong><span>{money.format(offer.price)} · Consultado em {new Date(offer.checkedAt).toLocaleString('pt-BR')}</span></a>)}</div> : null}</div></div>)}{busy && <div className="chat-message assistant"><div className="chat-bubble typing"><span/><span/><span/></div></div>}</div><form className="chat-input" onSubmit={e => { e.preventDefault(); send() }}><input value={input} onChange={e => setInput(e.target.value)} placeholder="Escreva sua pergunta..." aria-label="Sua pergunta"/><button disabled={!input.trim() || busy} aria-label="Enviar pergunta"><Send size={20}/></button></form></div><aside className="suggestions"><div className="card"><div className="suggestions-icon"><Sparkles size={22}/></div><h3>Por onde começar?</h3><p>Toque em uma sugestão para conversar comigo.</p>{['O que tenho na despensa?', 'O que falta comprar para meu cardápio?', 'Pesquise o preço da banana na minha cidade', 'Consulte um produto pelo código de barras'].map(q => <button key={q} onClick={() => send(q)}>{q}<ArrowRight size={15}/></button>)}</div><div className="chat-disclaimer"><CircleHelp size={18}/> A assistente fornece informações gerais e não substitui orientação profissional individual.</div></aside></div>{callOpen && (callAudio ? <RecordedVoiceCall profile={profile} data={data} audio={callAudio} onClose={() => setCallOpen(false)}/> : callContext && <VoiceCall profile={profile} data={data} context={callContext} onClose={() => setCallOpen(false)}/>)}</>
 }
 
 function ProfileSetup({ profile, save }: { profile: Profile; save: (profile: Profile) => Promise<void> }) {

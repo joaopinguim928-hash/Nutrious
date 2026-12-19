@@ -347,3 +347,45 @@ export async function handleMealImage(req: Request): Promise<Response> {
     return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500)
   }
 }
+
+export async function handleSpeech(req: Request): Promise<Response> {
+  if (req.method !== 'GET' && req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405)
+  const env = process.env
+  try {
+    if (!await authenticated(req, env)) return json({ error: 'Entre na sua conta para continuar.' }, 401)
+    if (!env.ELEVENLABS_API_KEY) return json({ error: 'Configure ELEVENLABS_API_KEY na Vercel para ativar a voz da Mila.' }, 503)
+    if (req.method === 'GET') {
+      const response = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': env.ELEVENLABS_API_KEY } })
+      const body = await response.json().catch(() => ({})) as { voices?: { voice_id: string; name: string }[]; detail?: { message?: string } }
+      if (!response.ok) throw new Error(body.detail?.message || `ElevenLabs: erro ${response.status} ao listar vozes.`)
+      const voices = (body.voices || []).filter(voice => /^[A-Za-z0-9]{20}$/.test(voice.voice_id)).map(voice => ({ id: voice.voice_id, name: voice.name }))
+      return json({ voices, defaultVoiceId: env.ELEVENLABS_VOICE_ID || voices[0]?.id || '' })
+    }
+    if (Number(req.headers.get('content-length') || 0) > 8000) return json({ error: 'Texto muito longo.' }, 413)
+    const body = await req.json() as { text?: unknown; voiceId?: unknown }
+    const text = typeof body.text === 'string' ? body.text.trim() : ''
+    if (!text || text.length > 3000) return json({ error: 'A resposta precisa ter entre 1 e 3.000 caracteres.' }, 400)
+    let voiceId = typeof body.voiceId === 'string' ? body.voiceId : ''
+    if (!voiceId) voiceId = env.ELEVENLABS_VOICE_ID || ''
+    if (!voiceId) {
+      const response = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': env.ELEVENLABS_API_KEY } })
+      const list = await response.json().catch(() => ({})) as { voices?: { voice_id: string }[] }
+      voiceId = list.voices?.[0]?.voice_id || ''
+    }
+    if (!/^[A-Za-z0-9]{20}$/.test(voiceId)) return json({ error: 'Selecione uma voz válida da ElevenLabs.' }, 400)
+    const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+      method: 'POST',
+      headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg' },
+      body: JSON.stringify({ text, model_id: env.ELEVENLABS_MODEL_ID || 'eleven_multilingual_v2' })
+    })
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({})) as { detail?: { message?: string } | string }
+      const reason = typeof detail.detail === 'string' ? detail.detail : detail.detail?.message
+      throw new Error(reason || `ElevenLabs: erro ${response.status} ao gerar áudio.`)
+    }
+    return new Response(response.body, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } })
+  } catch (error) {
+    console.error('API speech:', error instanceof Error ? error.message : 'Erro inesperado.')
+    return json({ error: error instanceof Error ? error.message : 'Erro inesperado.' }, 500)
+  }
+}
