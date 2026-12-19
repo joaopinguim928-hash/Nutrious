@@ -40,11 +40,12 @@ export default function DishScreen({ meal, close, save, favorite, toggleFavorite
         <button type="button" className="text-link" onClick={() => setDraft(current => ({ ...current, ingredients: [...current.ingredients, { name: '', grams: 100 }] }))}><Plus size={16}/> Adicionar ingrediente</button>
         <label>Preparo (uma etapa por linha)<textarea rows={5} value={draft.steps.join('\n')} onChange={e => setDraft({ ...draft, steps: e.target.value.split('\n') })}/></label>
         <button className="button primary full">Salvar prato</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancelar</button>
-      </form> : <>
-        <div className={`dish-flower dish-flower-count-${petals.length}`} aria-label="Proporção dos ingredientes por peso">
+      </form> : <div className="dish-detail-layout">
+        <div className="dish-visual-panel"><div className={`dish-flower dish-flower-count-${petals.length}`} aria-label="Proporção dos ingredientes por peso">
           {petals.map((item, index) => <div className={`dish-petal dish-petal-${index}`} key={`${item.name}-${index}`}><strong>{total ? number.format(item.grams / total * 100) : 0}%</strong><span>{item.name}</span></div>)}
           <MealPhoto meal={meal} demo={demo} className="dish-center-photo"/>
-        </div>
+        </div></div>
+        <div className="dish-detail-copy">
         <div className="dish-heading"><span>{meal.slot} · <Clock3 size={15}/> {meal.minutes} min</span><h1>{meal.title}</h1><p>{number.format(total)} g</p></div>
         <section className="dish-nutrition" aria-label="Nutrientes do prato"><div><strong>{number.format(nutrition.macros.kcal)}</strong><span>kcal</span></div><div><strong>{number.format(nutrition.macros.protein)} g</strong><span>Proteínas</span></div><div><strong>{number.format(nutrition.macros.carbs)} g</strong><span>Carboidratos</span></div><div><strong>{number.format(nutrition.macros.fat)} g</strong><span>Gorduras</span></div></section>
         <section className="dish-ingredients"><div className="dish-section-head"><h2>Ingredientes</h2><button onClick={() => { setDraft(meal); setEditing(true) }}><Pencil size={16}/> Editar</button></div>{meal.ingredients.map((item, index) => { const food = foods[item.name]; const ratio = item.grams / 100; return <div className="dish-ingredient" key={`${item.name}-${index}`}><span className="dish-ingredient-icon">{item.name.charAt(0).toUpperCase()}</span><div className="dish-ingredient-content"><div className="dish-ingredient-title"><strong>{item.name}</strong><span>{number.format(item.grams)} g</span></div><div className="dish-chips"><span>🌿 {food ? `${number.format(food.carbs * ratio)} g` : '—'} carb.</span><span>💧 {food ? `${number.format(food.fat * ratio)} g` : '—'} gord.</span><span>◈ {food ? `${number.format(food.protein * ratio)} g` : '—'} prot.</span></div></div></div> })}
@@ -52,7 +53,8 @@ export default function DishScreen({ meal, close, save, favorite, toggleFavorite
           <p className="dish-note">Valores estimados por ingrediente. A foto é uma representação gerada por IA.</p>
         </section>
         <section className="dish-steps"><h2>Como preparar</h2><ol>{meal.steps.map((step, index) => <li key={index}>{step}</li>)}</ol></section>
-      </>}
+        </div>
+      </div>}
     </div>
   </div>
 }
