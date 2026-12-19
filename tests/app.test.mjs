@@ -262,10 +262,11 @@ test('voz ElevenLabs exige sessão e devolve áudio sem expor a chave', async ()
   process.env.VITE_APPWRITE_PROJECT_ID = 'project'
   process.env.ELEVENLABS_API_KEY = 'private-test-key'
   const calls = []
+  let availableVoices = [{ voice_id: '12345678901234567890', name: 'Mila' }]
   globalThis.fetch = async (url, options) => {
     calls.push({ url: String(url), options })
     if (String(url).startsWith('https://appwrite.example/')) return Response.json({ $id: 'user' })
-    if (String(url).endsWith('/v1/voices')) return Response.json({ voices: [{ voice_id: '12345678901234567890', name: 'Mila' }] })
+    if (String(url).endsWith('/v1/voices')) return Response.json({ voices: availableVoices })
     return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/mpeg' } })
   }
   try {
@@ -282,5 +283,14 @@ test('voz ElevenLabs exige sessão e devolve áudio sem expor a chave', async ()
     assert.equal(call.options.headers['xi-api-key'], 'private-test-key')
     assert.equal(JSON.parse(call.options.body).model_id, 'eleven_multilingual_v2')
     assert.equal(audio.headers.get('xi-api-key'), null)
+    availableVoices = []
+    const fallback = await handleSpeech(new Request(url, { headers }))
+    assert.equal((await fallback.json()).defaultVoiceId, 'EXAVITQu4vr4xnSDxMaL')
+    const fallbackAudio = await handleSpeech(new Request(url, { method: 'POST', headers, body: JSON.stringify({ text: 'Oi!', voiceId: '' }) }))
+    assert.equal(fallbackAudio.status, 200)
+    assert.ok(calls.some(item => item.url.endsWith('/text-to-speech/EXAVITQu4vr4xnSDxMaL')))
+    availableVoices = [{ voice_id: '12345678901234567890_longer', name: 'Outra voz' }]
+    const variedId = await handleSpeech(new Request(url, { headers }))
+    assert.equal((await variedId.json()).voices[0].name, 'Outra voz')
   } finally { globalThis.fetch = originalFetch; process.env = previous }
 })
