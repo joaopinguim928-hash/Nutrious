@@ -4,6 +4,7 @@ import { Barcode, Camera, Mic, MicOff, PhoneOff, Search, Volume2, X } from 'luci
 import { findProduct } from './api'
 import type { Offer } from './data'
 import type { ElevenVoice } from './api'
+import { playCallSound } from './callSounds'
 
 export type ScannedProduct = Awaited<ReturnType<typeof findProduct>>
 type Props = {
@@ -106,7 +107,7 @@ export default function CallScreen({ phase, label, error, micOn, onToggleMic, on
         {onRetry && phase === 'error' && <button className="voice-retry" type="button" onClick={onRetry}>Tentar novamente</button>}
         <div className="voice-main-actions"><button className="voice-square" type="button" onClick={openScanner} aria-label="Ler código de barras"><Barcode aria-hidden="true"/></button><button className={`voice-square ${micOn ? 'mic-on' : 'mic-off'}`} type="button" onClick={onToggleMic} aria-label={micOn ? 'Desligar microfone' : 'Ligar microfone'} aria-pressed={micOn}>{micOn ? <Mic aria-hidden="true"/> : <MicOff aria-hidden="true"/>}</button></div>
         <div className="voice-control-labels"><span>Ler produto</span><span>{micOn ? 'Microfone ligado' : 'Microfone desligado'}</span></div>
-        <button className="voice-hangup" type="button" onClick={onClose} aria-label="Encerrar chamada"><PhoneOff aria-hidden="true"/></button>
+        <button className="voice-hangup" type="button" onClick={() => { playCallSound('end'); onClose() }} aria-label="Encerrar chamada"><PhoneOff aria-hidden="true"/></button>
       </div>
       {scannerOpen && <div className="voice-scanner"><div className="voice-scanner-head"><strong>Ler código de barras</strong><button onClick={closeScanner} aria-label="Fechar leitor"><X size={22}/></button></div><p>Aponte a câmera para o código de barras do produto.</p><div className="voice-scanner-preview">{scanning ? <video ref={videoRef} muted playsInline/> : <Barcode size={72}/>}</div><button className="voice-camera-button" type="button" onClick={scanning ? () => { controlsRef.current?.stop(); setScanning(false) } : startCamera}><Camera size={19}/>{scanning ? 'Parar câmera' : 'Abrir câmera'}</button><form onSubmit={event => { event.preventDefault(); void lookup() }}><input inputMode="numeric" value={barcode} onChange={event => setBarcode(event.target.value.replace(/\D/g, ''))} placeholder="Ou digite o código" aria-label="Código de barras"/><button type="submit" disabled={busy}><Search size={19}/></button></form>{scanError && <p className="voice-scan-error" role="alert">{scanError}</p>}{busy && <p>Consultando o produto...</p>}</div>}
       {offersOpen && <div className="voice-scanner voice-offers-panel"><div className="voice-scanner-head"><strong>Ofertas encontradas</strong><button onClick={() => setOffersOpen(false)} aria-label="Fechar ofertas"><X size={22}/></button></div><p>Confira preço e entrega na loja antes de comprar.</p><div className="voice-offers-list">{offers.map((offer, index) => <a key={`${offer.url}-${index}`} href={offer.url} target="_blank" rel="noopener noreferrer"><strong>{offer.item} · {offer.store}</strong><span>R$ {offer.price.toFixed(2).replace('.', ',')}</span><small>{offer.title}</small><em>Consultado em {new Date(offer.checkedAt).toLocaleString('pt-BR')}</em></a>)}</div></div>}

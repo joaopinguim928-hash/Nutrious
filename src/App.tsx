@@ -8,6 +8,7 @@ import type { AppData, DayPlan, Meal, Offer, PantryItem, Profile } from './data'
 import type { AppwriteUser, ChatMessage } from './api'
 import VoiceCall from './VoiceCall'
 import RecordedVoiceCall from './RecordedVoiceCall'
+import { playCallSound } from './callSounds'
 import MealPhoto from './MealPhoto'
 import { preparePlanPhotos } from './mealImageStore'
 import DishScreen from './DishScreen'
@@ -185,6 +186,7 @@ function ChatScreen({ messages, setMessages, data, demo }: { messages: ChatMessa
     catch (e) { setMessages(m => [...m, { role: 'assistant', content: `Não consegui responder agora: ${(e as Error).message}` }]) } finally { setBusy(false) }
   }
   function startCall() {
+    playCallSound('start')
     const webkit = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent))
     const context = new AudioContext()
     void context.resume()
